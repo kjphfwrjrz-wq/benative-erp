@@ -1,0 +1,32 @@
+# Render blueprint for the Be Native ERP.
+# Free plan only: one web service, no paid add-ons. The database lives on
+# Supabase Free (Render's free Postgres expires after 30 days).
+services:
+  - type: web
+    name: benative-erp
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile --prod=false && pnpm build
+    startCommand: pnpm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.5
+      - key: NODE_ENV
+        value: production
+      - key: RUN_MIGRATIONS
+        value: "true"
+      # Team-wide shared password. Set it in the Render dashboard, never in git.
+      - key: APP_PASSWORD
+        sync: false
+      # Signs the session cookie. Render generates it once.
+      - key: SESSION_SECRET
+        generateValue: true
+      # Supabase connection string (Session pooler, port 5432 or 6543).
+      - key: DATABASE_URL
+        sync: false
+      # Optional: only needed for the Shopify sync button.
+      - key: SHOPIFY_ADMIN_API_TOKEN
+        sync: false

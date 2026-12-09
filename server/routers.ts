@@ -1,0 +1,214 @@
+import { TRPCError } from "@trpc/server";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { expenses, orders } from "../drizzle/schema";
+import { getDb } from "./db";
+import { clearSessionCookie } from "./_core/auth";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+
+const SHOPIFY_ENDPOINT = "https://31b1d6-2.myshopify.com/admin/api/2026-10/graphql.json";
+
+function requireDb() {
+  const db = getDb();
+  if (!db) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "The database is not configured. Set DATABASE_URL on the server.",
+    });
+  }
+  return db;
+}
+
+const displayDate = () =>
+  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Africa/Cairo" }).format(new Date());
+
+const isoToday = () => new Date().toISOString().slice(0, 10);
+
+const shopifyQuery = `query BeNativeSync {
+  shop { name myshopifyDomain }
+  orders(first: 50, sortKey: CREATED_AT, reverse: true) {
+    nodes {
+      id name createdAt displayFinancialStatus displayFulfillmentStatus
+      currentTotalPriceSet { shopMoney { amount currencyCode } }
+      customer { displayName }
+      lineItems(first: 10) { nodes { title quantity } }
+    }
+  }
+  products(first: 100, query: "status:active") {
+    nodes {
+      id title
+      variants(first: 100) { nodes { id sku title inventoryQuantity } }
+    }
+  }
+}`;
+
+type ShopifyResponse = {
+  data?: {
+    shop?: { name: string; myshopifyDomain: string };
+    orders?: { nodes: Array<any> };
+    products?: { nodes: Array<any> };
+  };
+  errors?: Array<{ message: string }>;
+};
+
+async function fetchShopify() {
+  const token = process.env.SHOPIFY_ADMIN_API_TOKEN;
+  if (!token) throw new Error("SHOPIFY_ADMIN_API_TOKEN is not configured on the server");
+  const response = await fetch(SHOPIFY_ENDPOINT, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-shopify-access-token": token },
+    body: JSON.stringify({ query: shopifyQuery }),
+  });
+  const payload = (await response.json()) as ShopifyResponse;
+  if (!response.ok || payload.errors?.length) {
+    throw new Error(payload.errors?.map((error) => error.message).join("; ") || `Shopify returned ${response.status}`);
+  }
+  return payload.data!;
+}
+
+export const appRouter = router({
+  system: router({
+    health: publicProcedure.query(() => ({ ok: true })),
+  }),
+  auth: router({
+    me: publicProcedure.query((opts) => opts.ctx.user),
+    logout: publicProcedure.mutation(({ ctx }) => {
+      clearSessionCookie(ctx.res);
+      return { success: true } as const;
+    }),
+  }),
+  orders: router({
+    list: protectedProcedure.query(async () => {
+      const db = requireDb();
+      const rows = await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(500);
+      return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+    }),
+    create: protectedProcedure
+      .input(
+        z.object({
+          customer: z.string().trim().min(1).max(160),
+          product: z.string().trim().max(240).optional(),
+          amount: z.number().finite().min(0).max(10_000_000),
+          payment: z.enum(["COD", "PREPAID"]).default("COD"),
+          status: z.string().trim().max(40).default("Confirmed"),
+          phone: z.string().trim().max(40).optional(),
+          notes: z.string().trim().max(2000).optional(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = requireDb();
+        const id = `BN-${Date.now().toString(36).toUpperCase()}`;
+        const [row] = await db
+          .insert(orders)
+          .values({
+            id,
+            customer: input.customer,
+            product: input.product || null,
+            amount: input.amount.toFixed(2),
+            payment: input.payment,
+            status: input.status,
+            source: "manual",
+            phone: input.phone || null,
+            notes: input.notes || null,
+            created: displayDate(),
+          })
+          .returning();
+        return { ...row, amount: Number(row.amount) };
+      }),
+    updateStatus: protectedProcedure
+      .input(z.object({ id: z.string().min(1), status: z.string().trim().min(1).max(40) }))
+      .mutation(async ({ input }) => {
+        const db = requireDb();
+        const [row] = await db
+          .update(orders)
+          .set({ status: input.status, updatedAt: new Date() })
+          .where(eq(orders.id, input.id))
+          .returning();
+        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
+        return { ...row, amount: Number(row.amount) };
+      }),
+  }),
+  expenses: router({
+    list: protectedProcedure.query(async () => {
+      const db = requireDb();
+      return db.select().from(expenses).orderBy(desc(expenses.spentOn)).limit(500);
+    }),
+    create: protectedProcedure
+      .input(
+        z.object({
+          description: z.string().trim().min(1).max(240),
+          category: z.string().trim().min(1).max(60).default("Operating"),
+          amount: z.number().finite().positive().max(10_000_000),
+          spentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = requireDb();
+        const id = `EXP-${Date.now().toString(36).toUpperCase()}`;
+        const [row] = await db
+          .insert(expenses)
+          .values({
+            id,
+            description: input.description,
+            category: input.category,
+            amount: input.amount.toFixed(2),
+            status: "Manual entry",
+            spentOn: input.spentOn ?? isoToday(),
+          })
+          .returning();
+        return { ...row, amount: Number(row.amount) };
+      }),
+  }),
+  shopify: router({
+    sync: protectedProcedure.mutation(async () => {
+      const db = requireDb();
+      const data = await fetchShopify();
+      const rows = (data.orders?.nodes ?? []).map((order: any) => ({
+        id: order.name as string,
+        customer: (order.customer?.displayName as string) || "Guest customer",
+        product:
+          order.lineItems?.nodes?.map((line: any) => `${line.title} × ${line.quantity}`).join(", ") || "Shopify order",
+        amount: Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
+        status: (order.displayFulfillmentStatus as string) || "Unfulfilled",
+        payment: (order.displayFinancialStatus as string) || "Unknown",
+        created: (order.createdAt as string | undefined)?.slice(0, 10) ?? displayDate(),
+        source: "shopify",
+      }));
+      for (const row of rows) {
+        await db
+          .insert(orders)
+          .values(row)
+          .onConflictDoUpdate({
+            target: orders.id,
+            set: {
+              customer: row.customer,
+              product: row.product,
+              amount: row.amount,
+              status: row.status,
+              payment: row.payment,
+              updatedAt: new Date(),
+            },
+          });
+      }
+      const inventory = (data.products?.nodes ?? []).flatMap((product: any) =>
+        (product.variants?.nodes ?? []).map((variant: any) => ({
+          code: variant.sku || variant.id,
+          item: product.title,
+          variant: variant.title,
+          onHand: Math.max(0, Number(variant.inventoryQuantity ?? 0)),
+          source: "Shopify",
+        })),
+      );
+      return {
+        connected: true,
+        store: data.shop?.myshopifyDomain ?? "31b1d6-2.myshopify.com",
+        shopName: data.shop?.name ?? "Be Native",
+        syncedAt: new Date().toISOString(),
+        imported: rows.length,
+        inventory,
+      };
+    }),
+  }),
+});
+
+export type AppRouter = typeof appRouter;
