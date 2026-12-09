@@ -423,14 +423,15 @@ export const WEBHOOK_TOPICS = [
   "CUSTOMERS_CREATE",
   "CUSTOMERS_UPDATE",
   "CUSTOMERS_DELETE",
-  "RETURNS_REQUEST",
-  "RETURNS_APPROVE",
-  "RETURNS_DECLINE",
+  // Only the return topics Shopify actually accepts here. RETURNS_REQUEST,
+  // RETURNS_APPROVE, RETURNS_DECLINE, RETURNS_PROCESS and RETURNS_UPDATE are
+  // refused for this app ("You cannot create a webhook subscription with the
+  // specified topic"), so the return state is picked up by refetching the order
+  // on REFUNDS_CREATE and by the 30-minute catch-up instead of pretending a
+  // subscription exists.
   "RETURNS_CANCEL",
   "RETURNS_CLOSE",
   "RETURNS_REOPEN",
-  "RETURNS_PROCESS",
-  "RETURNS_UPDATE",
 ] as const;
 
 const LIST_WEBHOOKS_QUERY = `query {
