@@ -134,8 +134,18 @@ async function primaryKey(pool: Queryable, table: string): Promise<string[]> {
   return rows.map((row) => row.column_name);
 }
 
-/** A complete SQL dump of the public schema, as text. */
+/**
+ * A complete SQL dump of the public schema, as text.
+ *
+ * Every business table is dumped with its rows. `system_backups` holds the
+ * dumps themselves, so only its metadata is written here: restoring a database
+ * from this file gets the record of which backups existed, without embedding a
+ * backup inside a backup.
+ */
 export async function dumpDatabase(pool: Pool, appName = "ERP"): Promise<{ sql: string; tableCount: number; rowCount: number }> {
+  // The delivery log is created lazily; make sure it exists so the dump always
+  // carries it, even on a database that has never sent a copy.
+  await ensureOffsiteTable(pool);
   const tables = await listTables(pool);
   const statements: string[] = [];
   let rowCount = 0;
@@ -161,15 +171,52 @@ export async function dumpDatabase(pool: Pool, appName = "ERP"): Promise<{ sql: 
     }
   }
 
+  // Metadata-only record of the in-database backups (no payload column).
+  const backupMeta = await pool.query(
+    `SELECT id, created_at, kind, app, size_bytes, table_count, row_count, sha256, restore_checked_at, restore_ok, restore_note
+       FROM system_backups ORDER BY id`,
+  );
+  const metaColumns = [
+    { name: "id", type: "integer", notNull: true },
+    { name: "created_at", type: "timestamptz", notNull: true },
+    { name: "kind", type: "text", notNull: true },
+    { name: "app", type: "text", notNull: true },
+    { name: "size_bytes", type: "integer", notNull: true },
+    { name: "table_count", type: "integer", notNull: true },
+    { name: "row_count", type: "integer", notNull: true },
+    { name: "sha256", type: "text", notNull: true },
+    { name: "restore_checked_at", type: "timestamptz", notNull: false },
+    { name: "restore_ok", type: "boolean", notNull: false },
+    { name: "restore_note", type: "text", notNull: false },
+  ];
+  statements.push(
+    `CREATE TABLE ${quoteIdent("system_backups")} (${metaColumns
+      .map((column) => `${quoteIdent(column.name)} ${column.type}${column.notNull ? " NOT NULL" : ""}`)
+      .join(", ")}, PRIMARY KEY ("id"))`,
+  );
+  rowCount += backupMeta.rows.length;
+  if (backupMeta.rows.length) {
+    const columnList = metaColumns.map((column) => quoteIdent(column.name)).join(", ");
+    for (let start = 0; start < backupMeta.rows.length; start += 100) {
+      const batch = backupMeta.rows.slice(start, start + 100);
+      const values = batch
+        .map((row) => `(${metaColumns.map((column) => sqlLiteral((row as Record<string, unknown>)[column.name])).join(", ")})`)
+        .join(",\n  ");
+      statements.push(`INSERT INTO ${quoteIdent("system_backups")} (${columnList}) VALUES\n  ${values}`);
+    }
+  }
+  const totalTables = tables.length + 1;
+
   const header = [
     `-- ${appName} database backup`,
     `-- created: ${new Date().toISOString()}`,
-    `-- tables: ${tables.length}, rows: ${rowCount}`,
+    `-- tables: ${totalTables}, rows: ${rowCount}`,
+    `-- system_backups carries its record only (no dump payload); the copies themselves live on the owner's email`,
     `-- generated in-process by the app (no pg_dump on the free runtime)`,
     `SET client_encoding = 'UTF8';`,
   ].join("\n");
 
-  return { sql: `${header}${STATEMENT_SEPARATOR}${statements.join(STATEMENT_SEPARATOR)}`, tableCount: tables.length, rowCount };
+  return { sql: `${header}${STATEMENT_SEPARATOR}${statements.join(STATEMENT_SEPARATOR)}`, tableCount: totalTables, rowCount };
 }
 
 function mapMeta(row: Record<string, unknown>): BackupMeta {

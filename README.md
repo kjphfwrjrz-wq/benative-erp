@@ -46,3 +46,18 @@ Copy `.env.example` to `.env`:
 - `SHOPIFY_ADMIN_API_TOKEN` optional, only for the Shopify sync button.
 
 Deployment steps are in `DEPLOY.md`.
+
+## Connecting to the database from a shell
+
+The direct host (`db.<project-ref>.supabase.co`) resolves to IPv6 only, which
+many sandboxes and CI runners cannot reach. Use the Supavisor pooler instead,
+which has IPv4 addresses:
+
+```
+host=aws-0-eu-central-1.pooler.supabase.com port=5432 dbname=postgres \
+user=postgres.<project-ref> sslmode=require
+```
+
+The region prefix must match the project's region (the Benative project is in
+`eu-central-1`, Frankfurt). The password is the project's database password,
+kept in the vault; never commit it.
