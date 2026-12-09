@@ -24,8 +24,18 @@ services:
       # Signs the session cookie. Render generates it once.
       - key: SESSION_SECRET
         generateValue: true
-      # Supabase connection string (Session pooler, port 5432 or 6543).
-      - key: DATABASE_URL
+      # Supabase Postgres, session pooler (the IPv4 route). The password is the
+      # only secret here: set PGPASSWORD in the dashboard, or swap all of these
+      # for a single DATABASE_URL if you prefer one connection string.
+      - key: PGHOST
+        value: aws-0-eu-central-1.pooler.supabase.com
+      - key: PGPORT
+        value: "5432"
+      - key: PGUSER
+        value: postgres.wklyihfcqiubkjyiilda
+      - key: PGDATABASE
+        value: postgres
+      - key: PGPASSWORD
         sync: false
       # Optional: only needed for the Shopify sync button.
       - key: SHOPIFY_ADMIN_API_TOKEN
