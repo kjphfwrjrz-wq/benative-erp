@@ -76,11 +76,17 @@ async function startServer() {
     console.log(`Server listening on port ${port}`);
     // Free instances sleep, so "nightly" means "the first boot of the day".
     // A short delay keeps the first health check fast.
-    setTimeout(() => {
+    const runBackupTask = () => {
       const activePool = getPool();
       if (!activePool) return;
-      backupOnBoot(activePool, ENV.appName).catch((error) => console.error("[backup] boot task failed:", (error as Error).message));
-    }, 8000);
+      backupOnBoot(activePool, ENV.appName).catch((error) =>
+        console.error("[backup] boot task failed:", (error as Error).message),
+      );
+    };
+    // The keep-alive cron keeps the free instance awake for most of the day, so a
+    // boot-only check could go days without running. Check hourly as well.
+    setTimeout(runBackupTask, 8000);
+    setInterval(runBackupTask, 60 * 60 * 1000).unref();
   });
 }
 
