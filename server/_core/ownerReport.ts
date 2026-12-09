@@ -29,6 +29,11 @@ export type OwnerReport = {
     lowStock: number;
     lines: Array<{ title: string; variant: string; quantity: number; price: number; value: number }>;
   };
+  costing: {
+    lines: Array<{ product: string; units: number; revenue: number; unitCost: number; cost: number; margin: number }>;
+    totalCost: number;
+    totalMargin: number;
+  };
   checks: Array<{ label: { ar: string; en: string }; first: number; second: number; ok: boolean }>;
   generatedAt: string;
 };
@@ -37,6 +42,14 @@ const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "ما
 const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
+
+/**
+ * Unit costs the owner has stated, in EGP. Only products listed here get a cost
+ * line; anything else is reported without a margin rather than guessed at.
+ */
+export const UNIT_COSTS: Array<{ match: string; cost: number; label: { ar: string; en: string } }> = [
+  { match: "BN-15", cost: 500, label: { ar: "BN-15", en: "BN-15" } },
+];
 
 /** A month as "YYYY-MM"; anything else falls back to the current month. */
 export function normaliseMonth(input?: string | null): string {
@@ -123,6 +136,28 @@ export async function buildOwnerReport(db: Queryable, monthInput?: string | null
      ) lines`,
   );
 
+  // Cost of goods for the products whose cost the owner has given us.
+  const costingLines: OwnerReport["costing"]["lines"] = [];
+  for (const entry of UNIT_COSTS) {
+    const sold = await db.query(
+      `select coalesce(sum(oi.quantity), 0)::int as units,
+              coalesce(sum(oi.quantity * oi.price), 0)::numeric as revenue
+         from order_items oi
+         join orders o on o.id = oi.order_id
+        where (oi.title ilike $3 or oi.sku ilike $3)
+          and coalesce(o.order_date, o.created_at::date) >= $1::date
+          and coalesce(o.order_date, o.created_at::date) < $2::date`,
+      [start, nextMonth, `%${entry.match}%`],
+    );
+    const units = Number(sold.rows[0]?.units ?? 0);
+    if (!units) continue;
+    const revenue = round2(Number(sold.rows[0]?.revenue ?? 0));
+    const cost = round2(units * entry.cost);
+    costingLines.push({ product: entry.label.en, units, revenue, unitCost: entry.cost, cost, margin: round2(revenue - cost) });
+  }
+  const totalCost = round2(costingLines.reduce((sum, line) => sum + line.cost, 0));
+  const totalMargin = round2(costingLines.reduce((sum, line) => sum + line.margin, 0));
+
   const gross = round2(Number(row.gross ?? 0));
   const collected = round2(Number(row.collected ?? 0));
   const orders = Number(row.orders ?? 0);
@@ -143,6 +178,7 @@ export async function buildOwnerReport(db: Queryable, monthInput?: string | null
     byStatus: statusRows.rows.map((entry) => ({ status: entry.status, orders: Number(entry.orders), amount: round2(Number(entry.amount)) })),
     byPayment: paymentRows.rows.map((entry) => ({ payment: entry.payment, orders: Number(entry.orders), amount: round2(Number(entry.amount)) })),
     topProducts: productRows.rows.map((entry) => ({ product: entry.product, orders: Number(entry.orders), amount: round2(Number(entry.amount)) })),
+    costing: { lines: costingLines, totalCost, totalMargin },
     stock: {
       variants: Number(stockRow.variants ?? 0),
       units: Number(stockRow.units ?? 0),
@@ -239,7 +275,15 @@ export function ownerWorkbook(report: OwnerReport, lang: "ar" | "en"): Buffer {
     header: [t("Product", "المنتج"), t("Variant", "المقاس"), t("Quantity", "الكمية"), t("Price", "السعر"), t("Value", "القيمة")],
     rows: report.stock.lines.map((entry) => [entry.title, entry.variant, entry.quantity, entry.price, entry.value]),
   };
-  return buildWorkbook([summary, products, status, stock]);
+  const cost: Sheet = {
+    name: t("Cost and margin", "التكلفة والهامش"),
+    header: [t("Product", "المنتج"), t("Units", "الوحدات"), t("Unit cost", "تكلفة الوحدة"), t("Cost", "التكلفة"), t("Revenue", "الإيراد"), t("Margin", "الهامش")],
+    rows: [
+      ...report.costing.lines.map((line) => [line.product, line.units, line.unitCost, line.cost, line.revenue, line.margin]),
+      [t("Total", "الإجمالي"), null, null, report.costing.totalCost, null, report.costing.totalMargin],
+    ],
+  };
+  return buildWorkbook([summary, products, status, stock, cost]);
 }
 
 const escape = (value: string) =>
@@ -343,6 +387,20 @@ export function ownerPrintHtml(report: OwnerReport, lang: "ar" | "en", brand: st
       )
       .join("")}</tbody>
   </table>
+</section>
+
+<section>
+  <h2>${escape(t("Cost and margin", "التكلفة والهامش"))}</h2>
+  <table>
+    <thead><tr><th>${escape(t("Product", "المنتج"))}</th><td>${escape(t("Units", "الوحدات"))}</td><td>${escape(t("Unit cost", "تكلفة الوحدة"))}</td><td>${escape(t("Cost", "التكلفة"))}</td><td>${escape(t("Revenue", "الإيراد"))}</td><td>${escape(t("Margin", "الهامش"))}</td></tr></thead>
+    <tbody>${report.costing.lines
+      .map(
+        (line) =>
+          `<tr><th>${escape(line.product)}</th><td class="num">${line.units}</td><td class="num">${escape(money0(line.unitCost))}</td><td class="num">${escape(money0(line.cost))}</td><td class="num">${escape(money0(line.revenue))}</td><td class="num">${escape(money0(line.margin))}</td></tr>`,
+      )
+      .join("")}</tbody>
+  </table>
+  <p style="color:var(--muted);font-size:9.5px;margin:4px 0 0">${escape(t("Unit cost as the owner stated it: BN-15 at 500 EGP a piece. Products without a stated cost show no margin rather than an estimate.", "تكلفة الوحدة كما ذكرها المالك: BN-15 بـ 500 جنيه للقطعة. المنتجات التي ليس لها تكلفة معلنة لا يظهر لها هامش بدلًا من التقدير."))}</p>
 </section>
 
 <section class="checks">

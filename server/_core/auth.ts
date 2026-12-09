@@ -65,11 +65,26 @@ export async function initAuth(): Promise<void> {
   );
   const { rows } = await pool.query<{ value: string }>("select value from app_settings where key = 'team_password_hash'");
   cachedHash = rows.length ? rows[0].value : null;
+  // A password that lives only in an environment variable cannot be changed or
+  // seen by the team, and a change made anywhere else would be silently
+  // ignored. So the environment value is used once, at first boot, to seed the
+  // row; after that the database row is the only thing sign-in reads.
+  if (!cachedHash && ENV.appPassword) {
+    const seeded = hashPassword(ENV.appPassword);
+    await pool.query(
+      `insert into app_settings (key, value, updated_at) values ('team_password_hash', $1, now())
+       on conflict (key) do nothing`,
+      [seeded],
+    );
+    const confirm = await pool.query<{ value: string }>("select value from app_settings where key = 'team_password_hash'");
+    cachedHash = confirm.rows.length ? confirm.rows[0].value : seeded;
+    console.log("[auth] seeded team_password_hash from APP_PASSWORD; sign-in now reads only the database");
+  }
   refreshSigningKey();
   console.log(
     cachedHash
       ? "[auth] the team password is the one set inside the app"
-      : "[auth] the team password is APP_PASSWORD from the environment until someone changes it",
+      : "[auth] NO team password is set: sign-in is refused until one is set in the database",
   );
 }
 
@@ -143,13 +158,11 @@ export function clearSessionCookie(res: Response): void {
 }
 
 async function passwordMatches(candidate: string): Promise<boolean> {
-  if (cachedHash) return verifyPassword(candidate, cachedHash);
-  const expected = ENV.appPassword;
-  if (!expected) return false;
-  const a = Buffer.from(String(candidate));
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  // Only the database row counts. There is no quiet fallback: a workspace with
+  // no password set refuses every sign-in rather than accepting a value the
+  // team cannot see or change.
+  if (!cachedHash) return false;
+  return verifyPassword(candidate, cachedHash);
 }
 
 export function passwordSource(): "database" | "environment" {
@@ -186,8 +199,12 @@ export function registerAuthRoutes(app: Express): void {
       res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
       return;
     }
-    if (!ENV.appPassword) {
-      res.status(500).json({ error: "APP_PASSWORD is not set on the server." });
+    if (passwordSource() === "environment") {
+      // No team password row exists. Refuse clearly instead of accepting an
+      // environment value the team cannot see or change.
+      res.status(503).json({
+        error: "This workspace has no team password set. An administrator must set one in the database (app_settings key team_password_hash).",
+      });
       return;
     }
     const body = req.body as { password?: unknown } | undefined;

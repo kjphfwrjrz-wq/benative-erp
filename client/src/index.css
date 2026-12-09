@@ -193,3 +193,12 @@ h2 { font: 500 21px/1.2 'Fraunces', serif; letter-spacing: -.02em; }
 .sheet-items { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .sheet-item { display: flex; align-items: center; gap: 9px; font-size: 12px; }
 .sheet-item img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; }
+.card-list { display: flex; flex-direction: column; gap: 9px; padding: 12px; }
+.data-card { border: 1px solid var(--line); border-radius: 4px; background: var(--white); padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; }
+.data-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; }
+.data-card-head strong { font-size: 14px; font-weight: 600; }
+.data-card-head span { color: var(--muted); font-size: 10.5px; font-family: 'DM Mono', monospace; }
+.data-card-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.data-card-row span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+.data-card-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.data-card-note { color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); padding-top: 5px; }
