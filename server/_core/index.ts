@@ -7,6 +7,7 @@ import { appRouter } from "../routers";
 import { initAuth, registerAuthRoutes } from "./auth";
 import { backupOnBoot } from "./backup";
 import { registerDataRoutes } from "./dataRoutes";
+import { registerPreviewRoutes } from "./previewRoutes";
 import { createContext } from "./context";
 import { ENV } from "./env";
 import { runMigrations } from "./migrate";
@@ -43,6 +44,8 @@ async function startServer() {
   });
 
   registerAuthRoutes(app);
+  // Dev-only preview harness; registers nothing unless PREVIEW_HARNESS=1.
+  registerPreviewRoutes(app);
 
   app.use(
     "/api/trpc",
