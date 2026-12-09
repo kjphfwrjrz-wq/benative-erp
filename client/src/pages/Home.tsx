@@ -35,8 +35,8 @@ import {
   Send,
 } from "lucide-react";
 
-type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups";
-type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string };
+type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups" | "batches";
+type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string; area?: string | null; orderDate?: string | null; closingDate?: string | null; batchNo?: string | null; batchPickup?: string | null; shipping?: number | null; collected?: number | null; returned?: string | null; refundAmount?: number | null };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
 type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
 
@@ -48,6 +48,7 @@ const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[
   { key: "procurement", label: "Procurement", icon: ShoppingBag },
   { key: "customers", label: "Customers", icon: Users },
   { key: "returns", label: "Returns", icon: PackageCheck },
+  { key: "batches", label: "Batches", icon: PackageCheck },
   { key: "courier", label: "Courier", icon: Truck },
   { key: "expenses", label: "Expenses", icon: ReceiptText },
   { key: "accounting", label: "Accounting", icon: CreditCard },
@@ -229,7 +230,7 @@ function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () =>
   const filtered = orders.filter((order) => (status === "All statuses" || order.status === status) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
   return <>
     <section className="page-heading"><div><div className="eyebrow">Sales operations</div><h1>Orders</h1><p>Every order moves from confirmation to dispatch, delivery, or return.</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
-    <article className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div><div className="toolbar-actions"><div className="eyebrow">{orders.length ? `${orders.length} confirmed orders` : "No confirmed orders yet"}</div><select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}><option>All statuses</option><option>Confirmed</option><option>Packing</option><option>Shipped</option><option>Delivered</option><option>Returned</option></select></div></div>{filtered.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><strong>{order.id}</strong></td><td>{order.customer}</td><td>{order.product}</td><td>{order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td><Pill tone={order.status === "Delivered" ? "positive" : "warning"}>{order.status}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="Order pipeline is clear" body="No orders have been recorded yet. Use New order to add one, or connect the store's Admin API token to import them." action="Add first order" />}</article>
+    <article className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div><div className="toolbar-actions"><div className="eyebrow">{orders.length ? `${orders.length} confirmed orders` : "No confirmed orders yet"}</div><select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', ...Array.from(new Set(orders.map((order) => order.status)))] as string[]).map((option) => <option key={option}>{option}</option>)}</select></div></div>{filtered.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><strong>{order.id}</strong></td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={order.status === "Delivered" ? "positive" : order.status.includes("مرتجع") || order.status.includes("ملغي") ? "danger" : "warning"}>{order.status}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="Order pipeline is clear" body="No orders have been recorded yet. Use New order to add one, or connect the store's Admin API token to import them." action="Add first order" />}</article>
   </>;
 }
 
@@ -246,6 +247,7 @@ function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: 
     inventory: { kicker: "", title: "Inventory", body: "", action: "", icon: Boxes },
     expenses: { kicker: "", title: "Expenses", body: "", action: "", icon: ReceiptText },
     backups: { kicker: "", title: "Backups", body: "", action: "", icon: Database },
+    batches: { kicker: "", title: "Batches", body: "", action: "", icon: PackageCheck },
   };
   const item = content[module]; const Icon = item.icon;
   return <section className="placeholder-module"><div className="placeholder-mark"><Icon size={25} /></div><div className="eyebrow">{item.kicker}</div><h1>{item.title}</h1><p>{item.body}</p><button className="button button-primary" onClick={() => onAction(module)}><Plus size={16} /> {item.action}</button><div className="module-note"><CircleAlert size={15} /> This module is mapped to the supplied ERP model and will retain the same source-of-truth rules as Inventory.</div></section>;
@@ -300,6 +302,77 @@ function Backups() {
   </>;
 }
 
+function Batches() {
+  const utils = trpc.useUtils();
+  const listQuery = trpc.batches.list.useQuery();
+  const createBatch = trpc.batches.create.useMutation();
+  const [code, setCode] = useState("");
+  const [pickup, setPickup] = useState("");
+  const [error, setError] = useState("");
+  const rows = listQuery.data ?? [];
+  const save = async () => {
+    setError("");
+    if (!code.trim()) { setError("Add the batch number."); return; }
+    try {
+      await createBatch.mutateAsync({ code: code.trim(), pickupDate: pickup || undefined });
+      setCode(""); setPickup("");
+      await utils.batches.list.invalidate();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save the batch.");
+    }
+  };
+  return <>
+    <section className="page-heading">
+      <div><div className="eyebrow">Courier pickups</div><h1>Batches</h1><p>A batch is one pickup: one number and one pickup date for every order in it. The closing sheets never carried batch numbers, so this list starts empty and the numbers are written here.</p></div>
+    </section>
+    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Batch not saved</strong><p>{error}</p></div></div>}
+    <article className="panel">
+      <div className="eyebrow">New pickup</div>
+      <h2>Record a batch</h2>
+      <div className="hero-actions">
+        <label>Batch number<input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. 14" /></label>
+        <label>Pickup date<input type="date" value={pickup} onChange={(event) => setPickup(event.target.value)} /></label>
+        <button className="button button-primary" onClick={() => void save()} disabled={createBatch.isPending}><Plus size={16} /> {createBatch.isPending ? "Saving…" : "Save batch"}</button>
+      </div>
+      <p className="muted">Orders you put in a batch inherit its pickup date, and the age of a batch is counted from that date, not from the order date.</p>
+    </article>
+    <article className="panel table-panel">
+      {rows.length ? <div className="table-scroll"><table><thead><tr><th>Batch</th><th>Pickup date</th><th>Orders</th><th>Value</th><th>Note</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.pickupDate ?? "—"}</td><td className="number">{row.orderCount}</td><td className="number">{formatMoney(row.orderValue)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No batches yet" body="Add the first pickup number and date above; orders assigned to it will show here." />}
+    </article>
+  </>;
+}
+
+function Courier() {
+  const summaryQuery = trpc.courier.summary.useQuery();
+  const data = summaryQuery.data;
+  const totals = data?.totals;
+  const novCount = (data?.closings ?? []).filter((row) => row.period === "november").length;
+  const money = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${brand.currency} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)}`);
+  return <>
+    <section className="page-heading">
+      <div><div className="eyebrow">Faster settlement</div><h1>Courier account</h1><p>Every closing: what was collected, what shipping took, and what the courier has actually transferred back.</p></div>
+    </section>
+    <section className="metric-grid">
+      <MetricCard label="Collected in November" value={money(totals?.collectedNovember)} detail={`${novCount} closings, including the 24.10 block`} tone="green" icon={Truck} />
+      <MetricCard label="Collected in December" value={money(totals?.collectedDecember)} detail="Closing 1–3.12" icon={Truck} />
+      <MetricCard label="Receipts received" value={money(totals?.transfers)} detail={`${data?.transfers.length ?? 0} InstaPay receipts`} icon={ReceiptText} />
+      <MetricCard label="Courier says he owes" value={money(totals?.statedBalance)} detail="His number, not derived from the closings" tone="rust" icon={CircleAlert} />
+    </section>
+    <article className="panel table-panel">
+      <div className="eyebrow">Closings</div>
+      {data?.closings.length ? <div className="table-scroll"><table><thead><tr><th>Closing</th><th>Lines</th><th>Orders</th><th>Shipping</th><th>Collected</th><th>Note</th></tr></thead><tbody>{data.closings.map((row) => <tr key={row.id}><td><strong>{row.label}</strong></td><td className="number">{row.lines ?? "—"}</td><td className="number">{money(row.ordersTotal)}</td><td className="number">{money(row.shippingDeducted)}</td><td className="number">{money(row.collected)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No closings imported" body="The courier statement has not been loaded yet." />}
+    </article>
+    <article className="panel table-panel">
+      <div className="eyebrow">InstaPay receipts</div>
+      {data?.transfers.length ? <div className="table-scroll"><table><thead><tr><th>Received</th><th>Amount</th></tr></thead><tbody>{data.transfers.map((row) => <tr key={row.id}><td>{row.receivedOn}</td><td className="number">{money(row.amount)}</td></tr>)}</tbody></table></div> : <EmptyState title="No receipts yet" body="Receipts are matched to closings by date and amount." />}
+    </article>
+    <article className="panel">
+      <div className="eyebrow">Reconciliation</div>
+      {(data?.reconciliation ?? []).map((row) => <div className="detail-row" key={row.id}><span>{row.label}</span><strong>{money(row.value)}{row.note ? ` · ${row.note}` : ""}</strong></div>)}
+    </article>
+  </>;
+}
+
 function Expenses({ expenses, openNewExpense }: { expenses: Expense[]; openNewExpense: () => void }) {
   return <><section className="page-heading"><div><div className="eyebrow">Operating costs</div><h1>Expenses</h1><p>Factory, operating, shipping, payroll, and other expenses flow into the ledger.</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>Expense</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">Manual entry</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="No expense entries yet" body="Add an entry to begin the source-linked ledger flow." action="Add expense" />}</article></>;
 }
@@ -345,6 +418,15 @@ export default function Home() {
         payment: row.payment,
         created: row.created ?? "",
         source: row.source,
+        area: row.area ?? null,
+        orderDate: row.orderDate ?? null,
+        closingDate: row.closingDate ?? null,
+        batchNo: row.batchNo ?? null,
+        batchPickup: row.batchPickup ?? null,
+        shipping: row.shipping ?? null,
+        collected: row.collected ?? null,
+        returned: row.returned ?? null,
+        refundAmount: row.refundAmount ?? null,
       })),
     [ordersQuery.data],
   );
@@ -429,7 +511,7 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "backups" && <Backups />}{!["overview", "messages", "inventory", "orders", "expenses", "backups"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
     {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}

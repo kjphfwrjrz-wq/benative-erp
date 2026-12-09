@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { expenses, orders, products } from "../drizzle/schema";
+import { batches, courierClosings, courierReconciliation, courierTransfers, expenses, orders, products } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { draftReply, readIntent, summariseThread } from "./_core/gemini";
 import { latestBackup, recentBackups, runBackup } from "./_core/backup";
@@ -84,7 +84,14 @@ export const appRouter = router({
     list: protectedProcedure.query(async () => {
       const db = requireDb();
       const rows = await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(500);
-      return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+      return rows.map((row) => ({
+        ...row,
+        amount: Number(row.amount),
+        shipping: row.shipping === null ? null : Number(row.shipping),
+        collected: row.collected === null ? null : Number(row.collected),
+        refundAmount: row.refundAmount === null ? null : Number(row.refundAmount),
+        shopifyDiff: row.shopifyDiff === null ? null : Number(row.shopifyDiff),
+      }));
     }),
     create: protectedProcedure
       .input(
@@ -198,6 +205,99 @@ export const appRouter = router({
         throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The database is not configured." });
       }
       return runBackup(pool, "manual", ENV.appName);
+    }),
+  }),
+  batches: router({
+    /** Batches with the orders and value attached to each, counted live. */
+    list: protectedProcedure.query(async () => {
+      const db = requireDb();
+      const rows = await db.select().from(batches).orderBy(desc(batches.pickupDate), desc(batches.code));
+      const orderRows = await db.select({ batchNo: orders.batchNo, amount: orders.amount }).from(orders);
+      const stats = new Map<string, { orders: number; value: number }>();
+      for (const row of orderRows) {
+        if (!row.batchNo) continue;
+        const entry = stats.get(row.batchNo) ?? { orders: 0, value: 0 };
+        entry.orders += 1;
+        entry.value += Number(row.amount);
+        stats.set(row.batchNo, entry);
+      }
+      return rows.map((row) => ({
+        ...row,
+        orderCount: stats.get(row.code)?.orders ?? 0,
+        orderValue: stats.get(row.code)?.value ?? 0,
+      }));
+    }),
+    create: protectedProcedure
+      .input(
+        z.object({
+          code: z.string().trim().min(1).max(40),
+          pickupDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          note: z.string().trim().max(500).optional(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = requireDb();
+        const [row] = await db
+          .insert(batches)
+          .values({
+            id: input.code,
+            code: input.code,
+            pickupDate: input.pickupDate || null,
+            note: input.note || null,
+          })
+          .returning();
+        return row;
+      }),
+    /** Puts an order into a batch, which also stamps the batch pickup date on it. */
+    assign: protectedProcedure
+      .input(z.object({ orderId: z.string().min(1), code: z.string().trim().max(40) }))
+      .mutation(async ({ input }) => {
+        const db = requireDb();
+        const code = input.code.trim();
+        const [batch] = code ? await db.select().from(batches).where(eq(batches.code, code)).limit(1) : [];
+        const [row] = await db
+          .update(orders)
+          .set({
+            batchNo: code || null,
+            batchPickup: batch?.pickupDate ?? null,
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, input.orderId))
+          .returning();
+        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found" });
+        return { ...row, amount: Number(row.amount) };
+      }),
+  }),
+  courier: router({
+    /** Everything the courier account sheet carries: closings, receipts, balance. */
+    summary: protectedProcedure.query(async () => {
+      const db = requireDb();
+      const closings = await db.select().from(courierClosings).orderBy(courierClosings.sortOrder);
+      const transfers = await db.select().from(courierTransfers).orderBy(courierTransfers.sortOrder);
+      const reconciliation = await db.select().from(courierReconciliation).orderBy(courierReconciliation.sortOrder);
+      const num = (value: string | null) => (value === null ? null : Number(value));
+      const collectedOf = (period: string) =>
+        closings.filter((row) => row.period === period).reduce((sum, row) => sum + (num(row.collected) ?? 0), 0);
+      return {
+        closings: closings.map((row) => ({
+          ...row,
+          ordersTotal: num(row.ordersTotal),
+          shippingDeducted: num(row.shippingDeducted),
+          collected: num(row.collected),
+        })),
+        transfers: transfers.map((row) => ({ ...row, amount: Number(row.amount) })),
+        reconciliation: reconciliation.map((row) => ({ ...row, value: num(row.value) })),
+        totals: {
+          collectedNovember: collectedOf("november"),
+          collectedDecember: collectedOf("december"),
+          transfers: transfers.reduce((sum, row) => sum + Number(row.amount), 0),
+          statedBalance:
+            reconciliation
+              .filter((row) => row.label.includes("الباقي عند"))
+              .map((row) => num(row.value))
+              .find((value) => value !== null) ?? null,
+        },
+      };
     }),
   }),
   catalog: router({

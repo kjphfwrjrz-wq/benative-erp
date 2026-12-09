@@ -1,4 +1,4 @@
-import { boolean, date, index, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * The Postgres schema for the Be Native workspace.
@@ -24,6 +24,22 @@ export const orders = pgTable(
     source: text("source").notNull().default("manual"),
     phone: text("phone"),
     notes: text("notes"),
+    /** The order date as the store recorded it, not the closing date. */
+    orderDate: date("order_date"),
+    /** Closing date from the courier statement; a sheet cell can hold two. */
+    closingDate: text("closing_date"),
+    area: text("area"),
+    /** Batch code, written by the team in the app: the sheets never carried one. */
+    batchNo: text("batch_no"),
+    batchPickup: date("batch_pickup"),
+    shipping: numeric("shipping", { precision: 12, scale: 2 }),
+    /** Cash the courier collected for this order; empty until its closing lands. */
+    collected: numeric("collected", { precision: 12, scale: 2 }),
+    /** The sheet's own wording for a return, kept verbatim. */
+    returned: text("returned"),
+    refundAmount: numeric("refund_amount", { precision: 12, scale: 2 }),
+    /** Sheet total minus the store total for the same order, as the sheet states it. */
+    shopifyDiff: numeric("shopify_diff", { precision: 12, scale: 2 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -67,9 +83,62 @@ export const products = pgTable(
   (table) => [index("products_handle_idx").on(table.handle), index("products_store_idx").on(table.storeDomain)],
 );
 
+/**
+ * One pickup from the courier. The closing workbook had no batch numbers at
+ * all, so this table starts empty and the team fills it in the app.
+ */
+export const batches = pgTable(
+  "batches",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull(),
+    pickupDate: date("pickup_date"),
+    courier: text("courier").notNull().default("Faster"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("batches_pickup_idx").on(table.pickupDate)],
+);
+
+/** One courier closing block: what was collected and what shipping it ate. */
+export const courierClosings = pgTable("courier_closings", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  period: text("period").notNull().default("november"),
+  lines: integer("lines"),
+  ordersTotal: numeric("orders_total", { precision: 12, scale: 2 }),
+  shippingDeducted: numeric("shipping_deducted", { precision: 12, scale: 2 }),
+  collected: numeric("collected", { precision: 12, scale: 2 }),
+  note: text("note"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** InstaPay receipts from the courier, matched by date and amount. */
+export const courierTransfers = pgTable("courier_transfers", {
+  id: text("id").primaryKey(),
+  receivedOn: date("received_on").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  note: text("note"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** The workbook's reconciliation lines, including the balance the courier states. */
+export const courierReconciliation = pgTable("courier_reconciliation", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  value: numeric("value", { precision: 12, scale: 2 }),
+  note: text("note"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
 export type ProductRow = typeof products.$inferSelect;
 export type InsertProduct = typeof products.$inferInsert;
 export type OrderRow = typeof orders.$inferSelect;
 export type InsertOrder = typeof orders.$inferInsert;
 export type ExpenseRow = typeof expenses.$inferSelect;
 export type InsertExpense = typeof expenses.$inferInsert;
+
+export type BatchRow = typeof batches.$inferSelect;
+export type CourierClosingRow = typeof courierClosings.$inferSelect;
+export type CourierTransferRow = typeof courierTransfers.$inferSelect;
+export type CourierReconciliationRow = typeof courierReconciliation.$inferSelect;
