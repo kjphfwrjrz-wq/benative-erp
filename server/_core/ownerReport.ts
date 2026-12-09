@@ -248,6 +248,7 @@ export function ownerWorkbook(report: OwnerReport, lang: "ar" | "en"): Buffer {
       [t("Month", "الشهر"), ar ? report.monthLabel.ar : report.monthLabel.en],
       [t("Orders", "عدد الأوردرات"), report.orders],
       [t("Gross sales", "إجمالي المبيعات"), report.gross],
+      [t("Definition", "التعريف"), t("Items total, shipping excluded - the same definition as the closing sheet. Shopify's own total adds shipping, so it reads higher.", "إجمالي الأوردرات من غير الشحن، بنفس تعريف شيت الكلوزنج. شوبيفاي بيضيف الشحن على الإجمالي بتاعه، عشان كده رقمه بيبان أعلى.")],
       [t("Collected", "المحصّل"), report.collected],
       [t("Outstanding", "المتبقي"), report.outstanding],
       [t("Average order", "متوسط الأوردر"), report.averageOrder],
@@ -350,6 +351,7 @@ export function ownerPrintHtml(report: OwnerReport, lang: "ar" | "en", brand: st
     <div class="cell"><span>${escape(t("Returns", "مرتجعات"))}</span><strong>${report.returns}</strong></div>
     <div class="cell"><span>${escape(t("Cancelled", "ملغي"))}</span><strong>${report.cancelled}</strong></div>
   </div>
+  <p class="note">${escape(t("Items total, shipping excluded - the same definition as the closing sheet. Shopify's own total adds shipping, so it reads higher.", "إجمالي الأوردرات من غير الشحن، بنفس تعريف شيت الكلوزنج. شوبيفاي بيضيف الشحن على الإجمالي بتاعه، عشان كده رقمه بيبان أعلى."))}</p>
 </section>
 
 <section class="two">

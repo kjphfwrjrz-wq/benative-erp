@@ -88,6 +88,16 @@ function EmptyState({ title, body, action }: { title: string; body: string; acti
 // brackets. One language per label: show the Arabic, keep the stored value.
 const statusLabel = (status: string) => (status || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 const isOpenStatus = (status: string) => ["ما اتشحنش", "اتشحن جزئي"].includes(statusLabel(status));
+const timeAgo = (iso: string | Date | null | undefined) => {
+  if (!iso) return "never";
+  const date = new Date(iso);
+  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+};
 
 function MetricCard({ label, value, detail, tone = "default", icon: Icon, onClick }: { label: string; value: string; detail: string; tone?: string; icon: typeof Boxes; onClick?: () => void }) {
   const body = <>
@@ -123,6 +133,8 @@ function useStoreConnection() {
     lastSyncAt: lastFull?.lastRunAt ?? null,
     lastSyncStatus: lastFull?.lastStatus ?? null,
     lastWebhookAt: lastHook?.lastRunAt ?? null,
+    lastSyncLabel: lastFull?.lastRunAt ? timeAgo(lastFull.lastRunAt) : "never",
+    behind: connected && Boolean(lastFull?.lastRunAt) ? (Date.now() - new Date(lastFull!.lastRunAt as unknown as string).getTime()) > 90 * 60000 : false,
     ordersLine: connected ? `${orderCount} orders synced from the store` : "No store connection recorded yet",
     stockLine: connected ? (stocked ? `Stock synced for ${stocked} variants` : "Connected, no stock pulled yet") : "Stock not synced",
   };
@@ -177,6 +189,8 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
           <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify catalog</strong><small>{conn.connected ? `Admin API · ${conn.variantCount} variants with prices and stock` : "Admin API · nothing pulled yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? "Synced" : "Not synced"}</Pill></div>
           <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>Shopify orders</strong><small>{conn.connected ? `Admin API plus live webhooks · ${conn.lastWebhookAt ? "receiving updates" : "waiting for the first webhook"}` : "Admin API · no successful read yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? `${conn.orderCount} orders` : "Not synced"}</Pill></div>
           <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Courier</strong><small>Recorded by the team, never overwritten by a sync</small></div><Pill tone="neutral">Team entry</Pill></div>
+          <div className="sync-row"><span className="source-mark shopify-mark">↻</span><div><strong>Mirror freshness</strong><small>{conn.connected ? `Full sync every 30 minutes · last ${conn.lastSyncLabel}` : "No sync has run yet"}</small></div><Pill tone={!conn.connected ? "pending" : conn.behind ? "warning" : "positive"}>{!conn.connected ? "Not syncing" : conn.behind ? "Behind" : "Live"}</Pill></div>
+          <p className="panel-footnote">Store data here is a read-only copy. Products, prices, stock and orders are changed in Shopify and arrive within seconds, with a full sync every 30 minutes as the safety net.</p>
         </div>
         <button className="button button-quiet full-width" onClick={onSync}>View connection details <ArrowUpRight size={14} /></button>
       </article>
@@ -302,17 +316,17 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
   return <>
     <section className="page-heading"><div><div className="eyebrow">Sales operations</div><h1>Orders</h1><p>Every order moves from confirmation to dispatch, delivery, or return.</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
     <article className="panel table-panel">
+      <p className="panel-footnote">Read-only copy of the store. An order is changed in Shopify and lands here within seconds.</p>
       <div className="table-toolbar">
         <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div>
         <div className="toolbar-actions">
           <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
           <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
-          <button className={from === "2026-11-01" && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom("2026-11-01"); setTo(""); }}>من 1/11</button>
-          <button className={!from && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom(""); setTo(""); }}>All dates</button>
+          {(from || to) ? <button className="filter-button" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button> : null}
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'open' ? 'Open (not shipped)' : option}</option>)}</select>
         </div>
       </div>
-      <div className="table-footer"><span>{formatNumber(filtered.length)} orders · total {formatMoney(total)}</span><span>{from ? from.split("-").reverse().join("/") : "start"} → {to ? to.split("-").reverse().join("/") : "today"}</span></div>
+      <div className="table-footer"><span>{formatNumber(filtered.length)} orders · items total {formatMoney(total)}</span><span>{from || to ? `Range: ${from ? from.split("-").reverse().join("/") : "the beginning"} to ${to ? to.split("-").reverse().join("/") : "today (open end)"}` : "Range: all dates"}</span></div>
       {filtered.length ? <>
         <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></td></tr>)}</tbody></table></div>
         <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></span></span></button>)}</div>
