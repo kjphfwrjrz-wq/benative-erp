@@ -11,7 +11,7 @@ import { createContext } from "./context";
 import { ENV } from "./env";
 import { runMigrations } from "./migrate";
 import { serveStatic, setupVite } from "./vite";
-import { ensureWebhookSubscriptions, shopifyIdentity, syncShopify } from "./shopify";
+import { ensureWebhookSubscriptions, shopifyConfigured, shopifyIdentity, syncShopify } from "./shopify";
 import { registerShopifyWebhook } from "./shopifyWebhook";
 
 async function startServer() {
@@ -102,7 +102,7 @@ async function startServer() {
     // missed delivery or a change made while the instance was asleep.
     const runSyncTask = async () => {
       const activeDb = getDb();
-      if (!activeDb || !ENV.shopifyToken) return;
+      if (!activeDb || !shopifyConfigured()) return;
       try {
         const summary = await syncShopify(activeDb);
         console.log("[shopify] scheduled sync:", summary.note);
@@ -115,7 +115,7 @@ async function startServer() {
     const publicUrl = (process.env.RENDER_EXTERNAL_URL ?? "").trim();
     const registerWebhooks = async () => {
       const activeDb = getDb();
-      if (!activeDb || !ENV.shopifyToken || !publicUrl) return;
+      if (!activeDb || !shopifyConfigured() || !publicUrl) return;
       try {
         const result = await ensureWebhookSubscriptions(activeDb, publicUrl);
         console.log(
@@ -128,7 +128,7 @@ async function startServer() {
     };
     const checkIdentity = async () => {
       const activeDb = getDb();
-      if (!activeDb || !ENV.shopifyToken) return;
+      if (!activeDb || !shopifyConfigured()) return;
       try {
         const identity = await shopifyIdentity(activeDb);
         console.log(

@@ -3,7 +3,11 @@ export const ENV = {
   get databaseUrl() { return process.env.DATABASE_URL ?? ""; },
   get appPassword() { return process.env.APP_PASSWORD ?? ""; },
   get sessionSecret() { return process.env.SESSION_SECRET ?? ""; },
-  get shopifyToken() { return process.env.SHOPIFY_ADMIN_API_TOKEN ?? ""; },
+  /** A permanent admin token, if one was ever pasted. The app below is the preferred path. */
+  get shopifyToken() { return (process.env.SHOPIFY_ADMIN_API_TOKEN ?? "").trim(); },
+  /** The Dev Dashboard app that issues short-lived tokens on demand. */
+  get shopifyClientId() { return (process.env.SHOPIFY_CLIENT_ID ?? "").trim(); },
+  get shopifyClientSecret() { return (process.env.SHOPIFY_CLIENT_SECRET ?? "").trim(); },
   get runMigrations() { return process.env.RUN_MIGRATIONS !== "false"; },
   get isProduction() { return process.env.NODE_ENV === "production"; },
   // Branding: one build serves every workspace, so the name lives in the env.

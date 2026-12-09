@@ -115,9 +115,57 @@ const INVENTORY_ITEM_QUERY = `query InventoryItem($id: ID!) {
   }
 }`;
 
+let cachedToken: { token: string; expiresAt: number; scopes: string } | null = null;
+
+export function shopifyConfigured(): boolean {
+  return Boolean((ENV.shopifyClientId && ENV.shopifyClientSecret) || ENV.shopifyToken);
+}
+
+/**
+ * The Dev Dashboard app issues no permanent token: it trades its client id and
+ * secret for one that lives 24 hours. Mint on demand, keep it in memory, and
+ * refresh it a few minutes before it dies. The secret stays in the environment.
+ */
+async function accessToken(): Promise<string> {
+  if (ENV.shopifyClientId && ENV.shopifyClientSecret) {
+    if (cachedToken && cachedToken.expiresAt - Date.now() > 5 * 60_000) return cachedToken.token;
+    const response = await fetch(`https://${ENV.shopifyStore}/admin/oauth/access_token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: ENV.shopifyClientId,
+        client_secret: ENV.shopifyClientSecret,
+      }).toString(),
+    });
+    const payload = (await response.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      scope?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (!response.ok || !payload.access_token) {
+      throw new Error(
+        payload.error_description ?? payload.error ?? `Shopify refused the token exchange (${response.status})`,
+      );
+    }
+    cachedToken = {
+      token: payload.access_token,
+      expiresAt: Date.now() + (payload.expires_in ?? 86_399) * 1000,
+      scopes: payload.scope ?? "",
+    };
+    console.log(
+      `[shopify] minted a token good for ${Math.round((payload.expires_in ?? 86_399) / 3600)}h; granted scopes: ${payload.scope ?? "none reported"}`,
+    );
+    return cachedToken.token;
+  }
+  if (ENV.shopifyToken) return ENV.shopifyToken;
+  throw new Error("Shopify is not configured: set SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET on the server");
+}
+
 async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  const token = ENV.shopifyToken;
-  if (!token) throw new Error("SHOPIFY_ADMIN_API_TOKEN is not configured on the server");
+  const token = await accessToken();
   const response = await fetch(`https://${ENV.shopifyStore}/admin/api/${API_VERSION}/graphql.json`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-shopify-access-token": token },
@@ -263,7 +311,7 @@ async function applyProduct(db: NodePgDatabase, product: ShopifyProduct): Promis
 }
 
 export async function syncShopify(db: NodePgDatabase): Promise<SyncSummary> {
-  if (!ENV.shopifyToken) throw new Error("SHOPIFY_ADMIN_API_TOKEN is not configured on the server");
+  if (!shopifyConfigured()) throw new Error("Shopify is not configured on the server");
 
   let orderCount = 0;
   let itemCount = 0;
