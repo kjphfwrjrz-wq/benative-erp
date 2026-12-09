@@ -36,7 +36,7 @@ import {
   Send,
 } from "lucide-react";
 
-type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups" | "batches";
+type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups" | "batches" | "report";
 type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string; imageUrl?: string | null; items?: Array<{ id: string; title: string; variantTitle: string | null; quantity: number; imageUrl: string | null }>; area?: string | null; orderDate?: string | null; closingDate?: string | null; batchNo?: string | null; batchPickup?: string | null; shipping?: number | null; collected?: number | null; returned?: string | null; refundAmount?: number | null };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
 type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
@@ -53,6 +53,7 @@ const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[
   { key: "courier", label: "Courier", icon: Truck },
   { key: "expenses", label: "Expenses", icon: ReceiptText },
   { key: "accounting", label: "Accounting", icon: CreditCard },
+  { key: "report", label: "Owner report", icon: FileText },
   { key: "backups", label: "Backups", icon: Database },
 ];
 
@@ -235,6 +236,59 @@ function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () =>
   </>;
 }
 
+function OwnerReportPage() {
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const report = trpc.report.owner.useQuery({ month });
+  const data = report.data;
+  const money = (value: number) => `${data?.currency ?? brand.currency} ${formatNumber(value)}`;
+  const checks = data?.checks ?? [];
+  return <>
+    <section className="page-heading">
+      <div>
+        <div className="eyebrow">Owner view</div>
+        <h1>Owner report</h1>
+        <p>The month's sales and the stock on hand, read from this database. Every sum is computed twice and only printed when both agree.</p>
+      </div>
+      <input className="select-control" type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+    </section>
+    {report.isLoading && <div className="panel"><div className="eyebrow">Building the report...</div></div>}
+    {report.error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Report failed</strong><p>{report.error.message}</p></div></div>}
+    {data && <>
+      <section className="metric-grid">
+        <MetricCard label="Orders" value={formatNumber(data.orders)} detail={data.monthLabel.en} icon={ClipboardList} />
+        <MetricCard label="Gross sales" value={money(data.gross)} detail={`Average ${money(data.averageOrder)}`} tone="green" icon={ReceiptText} />
+        <MetricCard label="Collected" value={money(data.collected)} detail={`Outstanding ${money(data.outstanding)}`} icon={CreditCard} />
+        <MetricCard label="Stock value" value={money(data.stock.value)} detail={`${formatNumber(data.stock.units)} units · ${data.stock.outOfStock} out of stock`} icon={Boxes} />
+      </section>
+      <article className="panel">
+        <div className="eyebrow">Verification</div>
+        <h2>Every sum re-checked</h2>
+        <div className="table-scroll"><table><tbody>{checks.map((check) => <tr key={check.label.en}><th>{check.label.en}</th><td className="number">{formatNumber(check.first)} / {formatNumber(check.second)} <Pill tone={check.ok ? "positive" : "danger"}>{check.ok ? "Matches" : "Differs"}</Pill></td></tr>)}</tbody></table></div>
+        <p className="muted">Nothing is printed on this page until the two figures for it agree.</p>
+      </article>
+      <article className="panel">
+        <div className="eyebrow">Files</div>
+        <h2>Take it with you</h2>
+        <div className="hero-actions">
+          <a className="button button-secondary" href={`/api/report/owner.xlsx?month=${month}&lang=ar`} download><FileSpreadsheet size={15} /> Arabic Excel</a>
+          <a className="button button-secondary" href={`/api/report/owner.xlsx?month=${month}&lang=en`} download><FileSpreadsheet size={15} /> English Excel</a>
+          <a className="button button-secondary" href={`/api/report/owner.html?month=${month}&lang=ar`} target="_blank" rel="noreferrer"><FileText size={15} /> Print — عربي</a>
+          <a className="button button-secondary" href={`/api/report/owner.html?month=${month}&lang=en`} target="_blank" rel="noreferrer"><FileText size={15} /> Print — English</a>
+        </div>
+        <p className="muted">The print view is laid out for A4 and opens the print dialog on its own. Two pages at most.</p>
+      </article>
+      <article className="panel table-panel">
+        <div className="eyebrow">Top products this month</div>
+        {data.topProducts.length ? <div className="table-scroll"><table><thead><tr><th>Product</th><th>Orders</th><th>Sales</th></tr></thead><tbody>{data.topProducts.map((entry) => <tr key={entry.product}><td>{entry.product}</td><td className="number">{formatNumber(entry.orders)}</td><td className="number">{money(entry.amount)}</td></tr>)}</tbody></table></div> : <EmptyState title="No orders in this month" body="Pick another month, or let the store sync fill it." action="Sync store" />}
+      </article>
+      <article className="panel table-panel">
+        <div className="eyebrow">Stock on hand</div>
+        <div className="table-scroll"><table><thead><tr><th>Product</th><th>Variant</th><th>Qty</th><th>Price</th><th>Value</th></tr></thead><tbody>{data.stock.lines.map((entry) => <tr key={`${entry.title}-${entry.variant}`}><td>{entry.title}</td><td>{entry.variant || "—"}</td><td className="number">{formatNumber(entry.quantity)}</td><td className="number">{money(entry.price)}</td><td className="number">{money(entry.value)}</td></tr>)}</tbody></table></div>
+      </article>
+    </>}
+  </>;
+}
+
 function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: (module: ModuleKey) => void }) {
   const content: Record<ModuleKey, { kicker: string; title: string; body: string; action: string; icon: typeof Boxes }> = {
     procurement: { kicker: "Suppliers & receiving", title: "Procurement", body: "Purchase orders, GRNs, landed cost, and weighted-average cost are ready to become the next persistent workflow.", action: "Create purchase order", icon: ShoppingBag },
@@ -248,6 +302,7 @@ function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: 
     inventory: { kicker: "", title: "Inventory", body: "", action: "", icon: Boxes },
     expenses: { kicker: "", title: "Expenses", body: "", action: "", icon: ReceiptText },
     backups: { kicker: "", title: "Backups", body: "", action: "", icon: Database },
+    report: { kicker: "", title: "Owner report", body: "", action: "", icon: FileText },
     batches: { kicker: "", title: "Batches", body: "", action: "", icon: PackageCheck },
   };
   const item = content[module]; const Icon = item.icon;
@@ -559,7 +614,7 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
     {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}

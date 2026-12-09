@@ -6,6 +6,7 @@ import { ENV } from "./_core/env";
 import { draftReply, readIntent, summariseThread } from "./_core/gemini";
 import { latestBackup, recentBackups, runBackup } from "./_core/backup";
 import { itemsForOrders, recordSync, syncShopify, syncStatus } from "./_core/shopify";
+import { buildOwnerReport } from "./_core/ownerReport";
 import { getDb, getPool } from "./db";
 import { clearSessionCookie } from "./_core/auth";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -330,6 +331,18 @@ export const appRouter = router({
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: (error as Error).message });
       }
     }),
+  }),
+  report: router({
+    /** The owner's month: sales, stock and the re-check of every sum. */
+    owner: protectedProcedure
+      .input(z.object({ month: z.string().optional() }).optional())
+      .query(async ({ input }) => {
+        const pool = getPool();
+        if (!pool) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The database is not configured." });
+        }
+        return buildOwnerReport(pool, input?.month);
+      }),
   }),
   shopify: router({
     /** Full pull from the store. Idempotent: same Shopify id, same row. */

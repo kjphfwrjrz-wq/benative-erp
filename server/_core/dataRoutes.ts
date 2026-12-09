@@ -6,6 +6,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { sessionFromRequest } from "./auth";
 import { ENV } from "./env";
 import { buildExportWorkbook, backupPayload, runBackup, ensureSystemTables } from "./backup";
+import { buildOwnerReport, ownerPrintHtml, ownerWorkbook } from "./ownerReport";
 import { getPool } from "../db";
 
 function slug(text: string): string {
@@ -76,6 +77,44 @@ export function registerDataRoutes(app: Express): void {
       res.send(workbook);
     } catch (error) {
       res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  // The owner's report, read from the app's own tables. Two files (Arabic and
+  // English) and a print-ready page, so it can be filed or handed over.
+  app.get("/api/report/owner.xlsx", async (req, res) => {
+    if (!requireSession(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    try {
+      const lang = req.query.lang === "en" ? "en" : "ar";
+      const report = await buildOwnerReport(pool, typeof req.query.month === "string" ? req.query.month : undefined);
+      const filename = `${slug(ENV.appName)}-owner-${report.month}-${lang}.xlsx`;
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(ownerWorkbook(report, lang));
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  app.get("/api/report/owner.html", async (req, res) => {
+    if (!requireSession(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).send("Database is not configured.");
+      return;
+    }
+    try {
+      const lang = req.query.lang === "en" ? "en" : "ar";
+      const report = await buildOwnerReport(pool, typeof req.query.month === "string" ? req.query.month : undefined);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(ownerPrintHtml(report, lang, ENV.appName));
+    } catch (error) {
+      res.status(500).send((error as Error).message);
     }
   });
 
