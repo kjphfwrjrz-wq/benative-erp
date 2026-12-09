@@ -26,15 +26,18 @@ import {
   X,
   Languages,
   LogOut,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 
-type ModuleKey = "overview" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting";
+type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting";
 type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
 type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
 
 const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "messages", label: "Messages", icon: MessageSquare },
   { key: "orders", label: "Orders", icon: ClipboardList },
   { key: "inventory", label: "Inventory", icon: Boxes },
   { key: "procurement", label: "Procurement", icon: ShoppingBag },
@@ -163,6 +166,57 @@ function Inventory({ catalog, onSync, syncing }: { catalog: CatalogItem[]; onSyn
   </>;
 }
 
+function Messages() {
+  const [message, setMessage] = useState("");
+  const [reply, setReply] = useState("");
+  const [intent, setIntent] = useState<{ intent: string; items: string[]; needsHuman: boolean; why: string } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const draft = trpc.ai.draft.useMutation();
+  const read = trpc.ai.read.useMutation();
+
+  const run = async () => {
+    if (!message.trim() || busy) return;
+    setBusy(true); setError(""); setReply(""); setIntent(null); setCopied(false);
+    try {
+      const [drafted, parsed] = await Promise.all([
+        draft.mutateAsync({ message: message.trim() }),
+        read.mutateAsync({ message: message.trim() }),
+      ]);
+      setReply(drafted.reply);
+      setIntent(parsed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reach the assistant.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(reply); setCopied(true); } catch { setCopied(false); }
+  };
+
+  return <>
+    <section className="page-heading"><div><div className="eyebrow">Customer messages</div><h1>Messages</h1><p>Paste a customer message from WhatsApp. The assistant reads what they want and writes the reply in the shop's voice.</p></div></section>
+    <div className="dashboard-grid">
+      <article className="panel">
+        <div className="panel-heading"><div><div className="eyebrow">Incoming</div><h2>Customer message</h2></div></div>
+        <textarea className="select-control" style={{ width: "100%", minHeight: 140, fontFamily: "inherit", padding: 12 }} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="e.g. عايزة بيجامة شيري مقاس L، في متوفر؟" />
+        <div className="modal-actions" style={{ marginTop: 12 }}>
+          <button className="button button-primary" onClick={() => void run()} disabled={busy || !message.trim()}><Send size={15} /> {busy ? "Reading..." : "Read and draft reply"}</button>
+        </div>
+        {error && <div className="form-error" style={{ marginTop: 12 }}>{error}</div>}
+      </article>
+      <article className="panel">
+        <div className="panel-heading"><div><div className="eyebrow">Assistant</div><h2>Suggested reply</h2></div>{reply && <Pill tone="positive">Ready</Pill>}</div>
+        {intent && <div className="mini-list"><div className="mini-row"><div><strong>{intent.intent}</strong><small>{intent.items.length ? intent.items.join(", ") : "no product named"}</small></div><span className="number">{intent.needsHuman ? "needs you" : "auto"}</span></div></div>}
+        {reply ? <><div className="callout"><Check size={17} /><div><strong>Reply draft</strong><p style={{ whiteSpace: "pre-wrap" }}>{reply}</p></div></div><button className="button button-secondary full-width" onClick={() => void copy()}><ClipboardList size={15} /> {copied ? "Copied" : "Copy reply"}</button></> : <EmptyState title="No draft yet" body="Paste a message and press Read and draft reply. Nothing is sent automatically." />}
+        {intent?.why && <div className="panel-footnote">{intent.why}</div>}
+      </article>
+    </div>
+  </>;
+}
+
 function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () => void }) {
   const [status, setStatus] = useState("All statuses");
   const [query, setQuery] = useState("");
@@ -180,6 +234,7 @@ function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: 
     returns: { kicker: "RTO & post-delivery", title: "Returns", body: "Track return disposition as restock or quarantine, reverse COGS, and keep refunds visible.", action: "Record return", icon: PackageCheck },
     courier: { kicker: "Carrier settlements", title: "Courier", body: "Faster is kept as a manual settlement path until a verified API or statement export is available.", action: "Enter settlement", icon: Truck },
     accounting: { kicker: "Journal & chart of accounts", title: "Accounting", body: "The double-entry model is captured in the ERP foundation. Start with source-linked journal entries once transactions are being recorded.", action: "View chart of accounts", icon: CreditCard },
+    messages: { kicker: "", title: "Messages", body: "", action: "", icon: MessageSquare },
     overview: { kicker: "", title: "Overview", body: "", action: "", icon: LayoutDashboard },
     orders: { kicker: "", title: "Orders", body: "", action: "", icon: ClipboardList },
     inventory: { kicker: "", title: "Inventory", body: "", action: "", icon: Boxes },
@@ -318,7 +373,7 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{!["overview", "inventory", "orders", "expenses"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{!["overview", "messages", "inventory", "orders", "expenses"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
     {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}

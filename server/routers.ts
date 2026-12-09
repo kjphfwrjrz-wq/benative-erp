@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { expenses, orders, products } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { draftReply, readIntent, summariseThread } from "./_core/gemini";
 import { getDb } from "./db";
 import { clearSessionCookie } from "./_core/auth";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -159,6 +160,26 @@ export const appRouter = router({
           .returning();
         return { ...row, amount: Number(row.amount) };
       }),
+  }),
+  ai: router({
+    draft: protectedProcedure
+      .input(z.object({ message: z.string().trim().min(1).max(4000), history: z.array(z.string().max(2000)).max(40).optional() }))
+      .mutation(async ({ input }) => {
+        const db = getDb();
+        const catalog = db ? (await db.select({ title: products.title }).from(products).limit(60)).map((row) => row.title) : [];
+        const reply = await draftReply({ message: input.message, catalog, shop: ENV.appName });
+        return { reply, model: ENV.geminiModel };
+      }),
+    read: protectedProcedure
+      .input(z.object({ message: z.string().trim().min(1).max(4000) }))
+      .mutation(async ({ input }) => {
+        const db = getDb();
+        const catalog = db ? (await db.select({ title: products.title }).from(products).limit(60)).map((row) => row.title) : [];
+        return readIntent({ message: input.message, catalog, shop: ENV.appName });
+      }),
+    summarise: protectedProcedure
+      .input(z.object({ messages: z.array(z.string().trim().min(1).max(2000)).min(1).max(40) }))
+      .mutation(async ({ input }) => ({ summary: await summariseThread({ messages: input.messages, shop: ENV.appName }) })),
   }),
   catalog: router({
     list: protectedProcedure.query(async () => {

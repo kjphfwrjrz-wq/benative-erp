@@ -11,6 +11,8 @@ export const ENV = {
   get appSubtitle() { return (process.env.APP_SUBTITLE ?? "").trim() || "Operations ERP"; },
   get storeDomain() { return (process.env.STORE_DOMAIN ?? "").trim(); },
   get currency() { return (process.env.CURRENCY ?? "").trim() || "EGP"; },
+  get geminiKey() { return (process.env.GEMINI_API_KEY ?? "").trim(); },
+  get geminiModel() { return (process.env.GEMINI_MODEL ?? "").trim() || "gemini-3.5-flash-lite"; },
   get shopifyStore() { return (process.env.SHOPIFY_STORE ?? "").trim() || "31b1d6-2.myshopify.com"; },
 };
 
