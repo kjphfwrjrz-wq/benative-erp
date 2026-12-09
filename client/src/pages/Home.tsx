@@ -84,12 +84,20 @@ function EmptyState({ title, body, action }: { title: string; body: string; acti
   );
 }
 
-function MetricCard({ label, value, detail, tone = "default", icon: Icon }: { label: string; value: string; detail: string; tone?: string; icon: typeof Boxes }) {
-  return <article className={`metric-card metric-${tone}`}>
+// Status values arrive from the store in Arabic with the Shopify word in
+// brackets. One language per label: show the Arabic, keep the stored value.
+const statusLabel = (status: string) => (status || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+const isOpenStatus = (status: string) => ["ما اتشحنش", "اتشحن جزئي"].includes(statusLabel(status));
+
+function MetricCard({ label, value, detail, tone = "default", icon: Icon, onClick }: { label: string; value: string; detail: string; tone?: string; icon: typeof Boxes; onClick?: () => void }) {
+  const body = <>
     <div className="metric-top"><span>{label}</span><span className="metric-icon"><Icon size={16} /></span></div>
     <strong>{value}</strong>
     <div className="metric-detail">{detail}</div>
-  </article>;
+    {onClick ? <span className="metric-go" aria-hidden="true">›</span> : null}
+  </>;
+  if (onClick) return <button type="button" className={`metric-card metric-${tone} metric-tappable`} onClick={onClick}>{body}</button>;
+  return <article className={`metric-card metric-${tone}`}>{body}</article>;
 }
 
 // One connection record for every surface: the drawer, the Overview tiles, the
@@ -120,7 +128,7 @@ function useStoreConnection() {
   };
 }
 
-function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; syncing: boolean }) {
+function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; syncing: boolean; onTile: (key: "catalog" | "open" | "soldout" | "expenses") => void }) {
   const products = useMemo(() => {
     const grouped = new Map<string, CatalogItem[]>();
     for (const item of catalog) {
@@ -133,6 +141,8 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
   const orderValue = orders.reduce((sum, order) => sum + order.amount, 0);
   const expenseValue = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const soldOut = catalog.filter((item) => !item.available).length;
+  const openOrders = orders.filter((order) => isOpenStatus(order.status));
+  const openValue = openOrders.reduce((sum, order) => sum + order.amount, 0);
   const conn = useStoreConnection();
   return <>
     <section className="hero-row">
@@ -148,10 +158,10 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
     </section>
 
     <section className="metric-grid">
-      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${conn.connected ? conn.host : "store not connected"}`} tone="green" icon={Boxes} />
-      <MetricCard label="Open orders" value={formatNumber(orders.length)} detail={orders.length ? formatMoney(orderValue) : "No confirmed rows yet"} icon={ClipboardList} />
-      <MetricCard label="Sold out variants" value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} />
-      <MetricCard label="Recorded expenses" value={formatMoney(expenseValue)} detail={expenses.length ? `${expenses.length} entries` : "No confirmed rows yet"} icon={ReceiptText} />
+      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${conn.connected ? conn.host : "store not connected"}`} tone="green" icon={Boxes} onClick={() => onTile("catalog")} />
+      <MetricCard label="Open orders" value={formatNumber(openOrders.length)} detail={openOrders.length ? formatMoney(openValue) : "Nothing waiting to ship"} icon={ClipboardList} onClick={() => onTile("open")} />
+      <MetricCard label="Sold out variants" value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} onClick={() => onTile("soldout")} />
+      <MetricCard label="Recorded expenses" value={expenses.length ? formatMoney(expenseValue) : "—"} detail={expenses.length ? `${expenses.length} entries` : "Nothing recorded yet"} icon={ReceiptText} onClick={() => onTile("expenses")} />
     </section>
 
     <section className="dashboard-grid">
@@ -185,9 +195,10 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
   </>;
 }
 
-function Inventory({ catalog, onSync, syncing, focus }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean; focus?: { type: string; id: string; label?: string } | null }) {
+function Inventory({ catalog, onSync, syncing, focus, initialFilter }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean; focus?: { type: string; id: string; label?: string } | null; initialFilter?: "all" | "sold-out" | "in-stock" }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "sold-out" | "in-stock">("all");
+  const [filter, setFilter] = useState<"all" | "sold-out" | "in-stock">(initialFilter ?? "all");
+  useEffect(() => { if (initialFilter) setFilter(initialFilter); }, [initialFilter]);
   useEffect(() => {
     if (focus?.type === "product") setQuery(focus.label ?? "");
   }, [focus]);
@@ -259,12 +270,15 @@ function Messages() {
   </>;
 }
 
-function Orders({ orders, openNewOrder, focus }: { orders: Order[]; openNewOrder: () => void; focus?: { type: string; id: string } | null }) {
-  const [status, setStatus] = useState("All statuses");
+function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[]; openNewOrder: () => void; focus?: { type: string; id: string } | null; initialStatus?: string }) {
+  const [status, setStatus] = useState(initialStatus ?? "All statuses");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("2026-11-01");
   const [to, setTo] = useState("");
   const [openOrder, setOpenOrder] = useState<Order | null>(null);
+  useEffect(() => {
+    if (initialStatus) setStatus(initialStatus);
+  }, [initialStatus]);
   useEffect(() => {
     if (!focus) return;
     if (focus.type === "order") {
@@ -281,7 +295,8 @@ function Orders({ orders, openNewOrder, focus }: { orders: Order[]; openNewOrder
     if (to && date > to) return false;
     return true;
   };
-  const filtered = orders.filter((order) => inRange(order) && (status === "All statuses" || order.status === status) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
+  const matchesStatus = (order: Order) => status === "All statuses" || (status === "open" ? isOpenStatus(order.status) : statusLabel(order.status) === status);
+  const filtered = orders.filter((order) => inRange(order) && matchesStatus(order) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
   const total = filtered.reduce((sum, order) => sum + Number(order.amount || 0), 0);
   const tone = (value: string) => (value === "Delivered" ? "positive" : value.includes("مرتجع") || value.includes("ملغي") ? "danger" : "warning");
   return <>
@@ -294,13 +309,13 @@ function Orders({ orders, openNewOrder, focus }: { orders: Order[]; openNewOrder
           <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
           <button className={from === "2026-11-01" && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom("2026-11-01"); setTo(""); }}>من 1/11</button>
           <button className={!from && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom(""); setTo(""); }}>All dates</button>
-          <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', ...Array.from(new Set(orders.map((order) => order.status)))] as string[]).map((option) => <option key={option}>{option}</option>)}</select>
+          <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'open' ? 'Open (not shipped)' : option}</option>)}</select>
         </div>
       </div>
       <div className="table-footer"><span>{formatNumber(filtered.length)} orders · total {formatMoney(total)}</span><span>{from ? from.split("-").reverse().join("/") : "start"} → {to ? to.split("-").reverse().join("/") : "today"}</span></div>
       {filtered.length ? <>
-        <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{order.status}</Pill></td></tr>)}</tbody></table></div>
-        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{order.status}</Pill></span></span></button>)}</div>
+        <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></td></tr>)}</tbody></table></div>
+        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></span></span></button>)}</div>
       </> : <EmptyState title="No orders in this range" body="Widen the dates, clear the search, or let the store sync bring the latest orders in." action="Add first order" />}
     </article>
     <StoreSync compact />
@@ -318,7 +333,7 @@ function Orders({ orders, openNewOrder, focus }: { orders: Order[]; openNewOrder
         <tr><th>Closing date</th><td>{openOrder.closingDate ?? "—"}</td></tr>
         <tr><th>Batch</th><td>{openOrder.batchNo ?? "—"}</td></tr>
         <tr><th>Area</th><td>{openOrder.area ?? "—"}</td></tr>
-        <tr><th>Status</th><td><Pill tone={tone(openOrder.status)}>{openOrder.status}</Pill></td></tr>
+        <tr><th>Status</th><td><Pill tone={tone(openOrder.status)}>{statusLabel(openOrder.status)}</Pill></td></tr>
         <tr><th>Source</th><td>{openOrder.source ?? "manual"}</td></tr>
       </tbody></table>
       {openOrder.items && openOrder.items.length ? <div className="sheet-items">{openOrder.items.map((item) => <div className="sheet-item" key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="order-card-empty" />}<span>{item.title}{item.variantTitle ? ` · ${item.variantTitle}` : ""} × {item.quantity}</span></div>)}</div> : null}
@@ -634,6 +649,8 @@ export default function Home() {
   const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync" | "password">("sync");
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState<"order" | "expense" | null>(null);
+  const [orderStatus, setOrderStatus] = useState<string | undefined>(undefined);
+  const [inventoryFilter, setInventoryFilter] = useState<"all" | "sold-out" | "in-stock" | undefined>(undefined);
   const [language, setLanguage] = useState<"en" | "ar">(() => (localStorage.getItem("erp-language") as "en" | "ar") || "en");
   const [actionError, setActionError] = useState("");
 
@@ -701,7 +718,9 @@ export default function Home() {
   const shopifyCount = orders.filter((order) => order.source === "shopify").length;
   const loadError = ordersQuery.error ?? expensesQuery.error ?? catalogQuery.error ?? null;
   const activeLabel = navItems.find((item) => item.key === activeModule)?.label ?? "Overview";
-  const go = (module: ModuleKey) => { setActiveModule(module); setMobileNav(false); };
+  const go = (module: ModuleKey) => { goModule(module); };
+  const goTo = (module: ModuleKey) => { setOrderStatus(undefined); setInventoryFilter(undefined); setActiveModule(module); };
+  const goModule = (module: ModuleKey) => { goTo(module); setMobileNav(false); };
   const openDrawer = (context: ModuleKey | "sync" | "password" = "sync") => { setDrawerContext(context); setDrawerOpen(true); };
   const syncStore = async () => {
     setActionError("");
@@ -753,7 +772,12 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : conn.connected ? "Store connected" : "No store connection"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} onTile={(tile) => {
+      if (tile === "catalog") { setInventoryFilter("all"); setActiveModule("inventory"); return; }
+      if (tile === "soldout") { setInventoryFilter("sold-out"); setActiveModule("inventory"); return; }
+      if (tile === "open") { setOrderStatus("open"); setActiveModule("orders"); return; }
+      setActiveModule("expenses");
+    }} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} initialFilter={inventoryFilter} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} initialStatus={orderStatus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {searchOpen && <div className="search-backdrop" onClick={() => setSearchOpen(false)}><div className="search-panel" onClick={(event) => event.stopPropagation()}>
       <div className="search-panel-head"><Search size={17} /><input autoFocus value={term} onChange={(event) => setTerm(event.target.value)} placeholder="ابحث: رقم أوردر، عميل، موبايل، منتج، SKU، بند مصاريف" /><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={18} /></button></div>

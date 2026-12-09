@@ -216,3 +216,11 @@ h2 { font: 500 21px/1.2 'Fraunces', serif; letter-spacing: -.02em; }
 .search-hit-body strong { font-size: 13px; font-weight: 600; }
 .search-hit-body small { font-size: 11px; color: var(--muted); }
 @media (max-width: 720px) { .search-backdrop { padding: 0; align-items: stretch; } .search-panel { border-radius: 0; width: 100%; } .search-results { max-height: none; } .topbar-actions .language-toggle { display: none; } }
+
+/* Tappable overview tiles: the number on the tile is the number the screen it
+   opens will show, so the tile has to look like it goes somewhere. */
+.metric-tappable { text-align: start; font: inherit; color: inherit; cursor: pointer; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
+.metric-tappable:hover { border-color: var(--stone-2); box-shadow: 0 6px 18px rgba(31, 26, 21, .06); }
+.metric-tappable:active { transform: translateY(1px); }
+.metric-tappable:focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
+.metric-go { position: absolute; top: 14px; inset-inline-end: 14px; font-size: 18px; line-height: 1; color: var(--stone-2); }
