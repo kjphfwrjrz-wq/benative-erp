@@ -6,6 +6,7 @@ import { brand, brandUpper, storeHost } from "@/brand";
 import { ago, currentLanguage, formatToday, initLanguage, isRtl, t, useLanguage } from "@/lib/i18n";
 import {
   ArrowDownRight,
+  CalendarDays,
   ArrowUpRight,
   Boxes,
   Check,
@@ -180,7 +181,7 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
       </div>
       <div className="hero-actions">
         <button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? t("Syncing store") : t("Sync store")}</button>
-        <button className="button button-primary"><Plus size={16} /> {t("New activity")}</button>
+        
       </div>
     </section>
 
@@ -299,7 +300,104 @@ function Messages() {
   </>;
 }
 
-function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[]; openNewOrder: () => void; focus?: { type: string; id: string } | null; initialStatus?: string }) {
+/** dd/mm/yyyy in and out; the ISO form is what the state keeps. */
+const toDmy = (iso?: string | null) => {
+  if (!iso) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return y && m && d ? `${d}/${m}/${y}` : "";
+};
+const fromDmy = (text: string) => {
+  const parts = text.split("/");
+  if (parts.length !== 3) return "";
+  const [d, m, y] = parts.map((part) => parseInt(part, 10));
+  if (!d || !m || !y || y < 2000) return "";
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCDate() !== d || date.getUTCMonth() !== m - 1) return "";
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+};
+
+/**
+ * A date field that always reads dd/mm/yyyy, whatever the browser's own locale
+ * is, with a small calendar beside it. The native date input is not used: it
+ * shows its own mm/dd/yyyy placeholder and disagrees with the range line.
+ */
+function DateField({ value, onChange, label }: { value: string; onChange: (next: string) => void; label: string }) {
+  const [text, setText] = useState(toDmy(value));
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => (value ? new Date(`${value}T00:00:00`) : new Date()));
+  useEffect(() => {
+    setText(toDmy(value));
+    if (value) setMonth(new Date(`${value}T00:00:00`));
+  }, [value]);
+  const locale = currentLanguage() === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const firstWeekday = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
+  const cells: Array<number | null> = [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+  const pick = (day: number) => {
+    const iso = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    onChange(iso);
+    setText(toDmy(iso));
+    setOpen(false);
+  };
+  return (
+    <span style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 4 }}>
+      <input
+        className="select-control"
+        inputMode="numeric"
+        value={text}
+        placeholder="dd/mm/yyyy"
+        aria-label={label}
+        style={{ width: 116, direction: "ltr", textAlign: "center" }}
+        onChange={(event) => {
+          const next = event.target.value.replace(/[^\d/]/g, "").slice(0, 10);
+          setText(next);
+          const iso = fromDmy(next);
+          if (iso) onChange(iso);
+          if (!next) onChange("");
+        }}
+        onBlur={() => setText(toDmy(value))}
+      />
+      <button type="button" className="icon-button" aria-label={label} onClick={() => setOpen((current) => !current)} style={{ width: 30, height: 30 }}>
+        <CalendarDays size={15} />
+      </button>
+      {open ? (
+        <div style={{ position: "absolute", top: 34, insetInlineStart: 0, zIndex: 40, background: "#fff", border: "1px solid #d9d5cc", borderRadius: 10, boxShadow: "0 12px 28px rgba(0,0,0,.14)", padding: 10, width: 232 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+            <button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} style={{ width: 26, height: 26 }}>‹</button>
+            <strong style={{ fontSize: 12 }}>{month.toLocaleDateString(locale, { month: "long", year: "numeric" })}</strong>
+            <button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} style={{ width: 26, height: 26 }}>›</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2 }}>
+            {Array.from({ length: 7 }, (_, index) => new Date(2024, 0, 7 + index).toLocaleDateString(locale, { weekday: "narrow" })).map((name, index) => (
+              <span key={index} style={{ fontSize: 10, textAlign: "center", color: "#8a8578" }}>{name}</span>
+            ))}
+            {cells.map((day, index) => (
+              <button
+                key={index}
+                type="button"
+                disabled={!day}
+                onClick={() => day && pick(day)}
+                style={{
+                  fontSize: 11,
+                  height: 26,
+                  borderRadius: 6,
+                  border: "none",
+                  background: day && toDmy(value) === toDmy(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`) ? "#4b5d3a" : "transparent",
+                  color: day && toDmy(value) === toDmy(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`) ? "#fff" : "#2b2b26",
+                  cursor: day ? "pointer" : "default",
+                }}
+              >
+                {day ?? ""}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+function Orders({ orders, focus, initialStatus }: { orders: Order[]; focus?: { type: string; id: string } | null; initialStatus?: string }) {
   const [status, setStatus] = useState(initialStatus ?? "All statuses");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("2026-11-01");
@@ -329,14 +427,14 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
   const total = filtered.reduce((sum, order) => sum + Number(order.amount || 0), 0);
   const tone = (value: string) => (value === "Delivered" ? "positive" : value.includes("مرتجع") || value.includes("ملغي") ? "danger" : "warning");
   return <>
-    <section className="page-heading"><div><div className="eyebrow">{t("Sales operations")}</div><h1>{t("Orders")}</h1><p>{t("Every order moves from confirmation to dispatch, delivery, or return.")}</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} />{t("New order")}</button></section>
+    <section className="page-heading"><div><div className="eyebrow">{t("Sales operations")}</div><h1>{t("Orders")}</h1><p>{t("Every order moves from confirmation to dispatch, delivery, or return.")}</p></div></section>
     <article className="panel table-panel">
       <p className="panel-footnote">{t("Read-only copy of the store. An order is changed in Shopify and lands here within seconds.")}</p>
       <div className="table-toolbar">
         <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search orders or customers")} /></div>
         <div className="toolbar-actions">
-          <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t("From date")} />
-          <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label={t("To date")} />
+          <DateField value={from} onChange={setFrom} label={t("From date")} />
+          <DateField value={to} onChange={setTo} label={t("To date")} />
           {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>{t("Reset range")}</button> : null}
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'All statuses' ? t("All statuses") : option === 'open' ? t("Open (not shipped)") : statusText(option)}</option>)}</select>
         </div>
@@ -344,7 +442,7 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
       <div className="table-footer"><span>{formatNumber(filtered.length)} {t("orders · items total")} {formatMoney(total)}</span><span>{from || to ? `${t("Range:")} ${from ? from.split("-").reverse().join("/") : t("the beginning")} ${t("to")} ${to ? to.split("-").reverse().join("/") : t("today (open end)")}` : t("Range: all dates")}</span></div>
       {filtered.length ? <>
         <div className="table-scroll only-desktop"><table><thead><tr><th>{t("Order")}</th><th>{t("Customer")}</th><th>{t("Product")}</th><th>{t("Created")}</th><th>{t("Payment")}</th><th>{t("Amount")}</th><th>{t("Collected")}</th><th>{t("Batch")}</th><th>{t("Status")}</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{shortDate(order.orderDate ?? order.created)}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusText(order.status)}</Pill></td></tr>)}</tbody></table></div>
-        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {shortDate(order.orderDate ?? order.created)}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusText(order.status)}</Pill></span></span></button>)}</div>
+        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {shortDate(order.orderDate ?? order.created)}</span><span className="order-card-product">{order.product ?? "—"}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : "—"}</b><Pill tone={tone(order.status)}>{statusText(order.status)}</Pill></span></span></button>)}</div>
       </> : <EmptyState title={t("No orders in this range")} body={t("Widen the dates, clear the search, or let the store sync bring the latest orders in.")} action={t("Add first order")} />}
     </article>
     <StoreSync compact />
@@ -677,7 +775,7 @@ export default function Home() {
   const searchResults = trpc.search.query.useQuery({ q: term }, { enabled: term.trim().length > 1 });
   const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync" | "password">("sync");
   const [mobileNav, setMobileNav] = useState(false);
-  const [modal, setModal] = useState<"order" | "expense" | null>(null);
+  const [modal, setModal] = useState<"expense" | null>(null);
   const [orderStatus, setOrderStatus] = useState<string | undefined>(undefined);
   const [inventoryFilter, setInventoryFilter] = useState<"all" | "sold-out" | "in-stock" | undefined>(undefined);
   const [language, setLanguage] = useLanguage();
@@ -809,7 +907,7 @@ export default function Home() {
       if (tile === "soldout") { setInventoryFilter("sold-out"); setActiveModule("inventory"); return; }
       if (tile === "open") { setOrderStatus("open"); setActiveModule("orders"); return; }
       setActiveModule("expenses");
-    }} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} initialFilter={inventoryFilter} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} initialStatus={orderStatus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+    }} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} initialFilter={inventoryFilter} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} focus={focus} initialStatus={orderStatus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {searchOpen && <div className="search-backdrop" onClick={() => setSearchOpen(false)}><div className="search-panel" onClick={(event) => event.stopPropagation()}>
       <div className="search-panel-head"><Search size={17} /><input autoFocus value={term} onChange={(event) => setTerm(event.target.value)} placeholder="ابحث: رقم أوردر، عميل، موبايل، منتج، SKU، بند مصاريف" /><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label={t("Close search")}><X size={18} /></button></div>
@@ -825,11 +923,11 @@ export default function Home() {
       </div>
     </div></div>}
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
-    {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}
+    {modal && <EntryModal type="expense" productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}
   </div>;
 }
 
-function EntryModal({ type, productOptions, onClose, onSave }: { type: "order" | "expense"; productOptions: string[]; onClose: () => void; onSave: (entry: Order | Expense) => Promise<void> | void }) {
+function EntryModal({ type, productOptions, onClose, onSave }: { type: "expense"; productOptions: string[]; onClose: () => void; onSave: (entry: Order | Expense) => Promise<void> | void }) {
   const [name, setName] = useState(""); const [amount, setAmount] = useState(""); const [category, setCategory] = useState(type === "expense" ? "Operating" : "COD"); const [product, setProduct] = useState(productOptions[0] ?? ""); const [error, setError] = useState("");
   const submit = async () => { const numericAmount = Number(amount); if (!name.trim()) { setError(type === "order" ? t("Add a customer name.") : t("Add a description.")); return; } if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setError(t("Enter a positive amount.")); return; } if (type === "order") await onSave({ id: `${brand.initials}-${String(Date.now()).slice(-5)}`, customer: name.trim(), product, amount: numericAmount, status: t("Confirmed"), payment: category, created: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); else await onSave({ id: `EXP-${String(Date.now()).slice(-4)}`, category, description: name.trim(), amount: numericAmount, status: "Manual entry", date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); };
   return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">{t("Workspace entry")}</div><h2>{type === "order" ? t("New order") : t("Add expense")}</h2></div><button aria-label={t("Close entry form")} className="icon-button" onClick={onClose}><X size={18} /></button></div><label>{type === "order" ? t("Customer name") : "Description"}<input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={type === "order" ? t("e.g. Nour Hassan") : t("e.g. packaging materials")} /></label><label>Amount ({brand.currency})<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="0" /></label>{type === "order" && productOptions.length > 0 && <label>{t("Product")}<select value={product} onChange={(e) => setProduct(e.target.value)}>{productOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}<label>{type === "order" ? t("Payment method") : "Category"}<select value={category} onChange={(e) => setCategory(e.target.value)}>{type === "order" ? <><option>{t("COD")}</option><option>{t("PREPAID")}</option></> : <><option>{t("Operating")}</option><option>{t("Shipping")}</option><option>{t("Marketing")}</option><option>{t("Payroll")}</option><option>{t("Other")}</option></>}</select></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button className="button button-secondary" onClick={onClose}>{t("Cancel")}</button><button className="button button-primary" onClick={submit}><Check size={15} />{t("Save entry")}</button></div></div></div>;
