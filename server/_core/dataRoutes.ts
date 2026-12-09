@@ -2,10 +2,11 @@
 // and upload storage. Everything here needs the team session cookie; nothing is
 // public, because a dump or an upload is the whole business in one file.
 import crypto from "crypto";
+import zlib from "zlib";
 import express, { type Express, type Request, type Response } from "express";
 import { sessionFromRequest } from "./auth";
 import { ENV } from "./env";
-import { buildExportWorkbook, backupPayload, runBackup, ensureSystemTables } from "./backup";
+import { buildExportWorkbook, backupPayload, dumpDatabase, runBackup, ensureSystemTables } from "./backup";
 import { buildOwnerReport, ownerPrintHtml, ownerWorkbook } from "./ownerReport";
 import { getPool } from "../db";
 
@@ -178,4 +179,154 @@ export function registerDataRoutes(app: Express): void {
       res.status(500).json({ error: (error as Error).message });
     }
   });
+
+  // ---- Off-database copies -------------------------------------------------
+  // A dump that lives in the same database shares its fate. These routes let a
+  // scheduled job pull the nightly dump and the Excel export out of the app with
+  // OFFSITE_TOKEN (no human password), mail them to the owner's own inbox, and
+  // post back what actually landed so the Backups screen can state the truth
+  // instead of implying it.
+  const offsiteToken = (process.env.OFFSITE_TOKEN ?? "").trim();
+
+  function requireOffsiteToken(req: Request, res: Response): boolean {
+    if (!offsiteToken) {
+      res.status(503).json({ error: "OFFSITE_TOKEN is not set on the server." });
+      return false;
+    }
+    const given = (typeof req.query.token === "string" ? req.query.token : "") || req.get("x-offsite-token") || "";
+    const a = Buffer.from(given);
+    const b = Buffer.from(offsiteToken);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(401).json({ error: "Bad token." });
+      return false;
+    }
+    return true;
+  }
+
+  async function ensureOffsiteTable(pool: NonNullable<ReturnType<typeof getPool>>): Promise<void> {
+    await pool.query(`CREATE TABLE IF NOT EXISTS offsite_deliveries (
+      id serial PRIMARY KEY,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      channel text NOT NULL,
+      recipient text NOT NULL,
+      sent_by text,
+      dump_filename text,
+      export_filename text,
+      dump_bytes integer,
+      export_bytes integer,
+      message_id text,
+      table_count integer,
+      row_count integer,
+      note text
+    )`);
+  }
+
+  app.get("/api/offsite/manifest", async (req, res) => {
+    if (!requireOffsiteToken(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    try {
+      const { sql, tableCount, rowCount } = await dumpDatabase(pool, ENV.appName);
+      const gz = zlib.gzipSync(Buffer.from(sql, "utf8"));
+      const workbook = await buildExportWorkbook(pool);
+      res.json({
+        app: ENV.appName,
+        generatedAt: new Date().toISOString(),
+        tableCount,
+        rowCount,
+        dumpBytes: gz.length,
+        exportBytes: workbook.length,
+        dumpSha256: crypto.createHash("sha256").update(gz).digest("hex"),
+        exportSha256: crypto.createHash("sha256").update(workbook).digest("hex"),
+      });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  app.get("/api/offsite/dump.sql.gz", async (req, res) => {
+    if (!requireOffsiteToken(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    try {
+      const { sql } = await dumpDatabase(pool, ENV.appName);
+      const gz = zlib.gzipSync(Buffer.from(sql, "utf8"));
+      const filename = `${slug(ENV.appName)}-backup-${stamp()}.sql.gz`;
+      res.setHeader("Content-Type", "application/gzip");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(gz);
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  app.get("/api/offsite/export.xlsx", async (req, res) => {
+    if (!requireOffsiteToken(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    try {
+      const workbook = await buildExportWorkbook(pool);
+      const filename = `${slug(ENV.appName)}-export-${stamp()}.xlsx`;
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(workbook);
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/offsite/record", express.json({ limit: "64kb" }), async (req, res) => {
+    if (!requireOffsiteToken(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const str = (key: string): string | null => (typeof body[key] === "string" && (body[key] as string).trim() ? (body[key] as string).trim() : null);
+    const num = (key: string): number | null => (typeof body[key] === "number" && Number.isFinite(body[key] as number) ? (body[key] as number) : null);
+    try {
+      await ensureOffsiteTable(pool);
+      const { rows } = await pool.query(
+        `INSERT INTO offsite_deliveries (channel, recipient, sent_by, dump_filename, export_filename,
+           dump_bytes, export_bytes, message_id, table_count, row_count, note)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, created_at`,
+        [str("channel") ?? "email", str("recipient") ?? "", str("sentBy"), str("dumpFilename"), str("exportFilename"),
+         num("dumpBytes"), num("exportBytes"), str("messageId"), num("tableCount"), num("rowCount"), str("note")],
+      );
+      res.json({ id: rows[0].id, createdAt: rows[0].created_at });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  app.get("/api/offsite/last", async (req, res) => {
+    if (!requireOffsiteToken(req, res)) return;
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "Database is not configured." });
+      return;
+    }
+    try {
+      await ensureOffsiteTable(pool);
+      const { rows } = await pool.query(
+        `SELECT id, created_at, channel, recipient, sent_by, dump_filename, export_filename,
+                dump_bytes, export_bytes, message_id, table_count, row_count, note
+           FROM offsite_deliveries ORDER BY created_at DESC LIMIT 1`,
+      );
+      res.json({ delivery: rows[0] ?? null });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
 }
