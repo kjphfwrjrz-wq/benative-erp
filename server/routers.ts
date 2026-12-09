@@ -4,7 +4,7 @@ import { z } from "zod";
 import { batches, courierClosings, courierReconciliation, courierTransfers, expenses, orders, products } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { draftReply, readIntent, summariseThread } from "./_core/gemini";
-import { latestBackup, recentBackups, runBackup } from "./_core/backup";
+import { lastOffsiteDelivery, latestBackup, recentBackups, runBackup } from "./_core/backup";
 import { itemsForOrders, recordSync, syncShopify, syncStatus } from "./_core/shopify";
 import { buildOwnerReport } from "./_core/ownerReport";
 import { getDb, getPool } from "./db";
@@ -201,7 +201,8 @@ export const appRouter = router({
       }
       const latest = await latestBackup(pool);
       const recent = await recentBackups(pool, 10);
-      return { latest, recent, retention: 30 };
+      const offsite = await lastOffsiteDelivery(pool);
+      return { latest, recent, offsite, retention: 30 };
     }),
     run: protectedProcedure.mutation(async () => {
       const pool = getPool();

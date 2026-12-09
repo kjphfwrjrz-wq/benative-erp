@@ -353,3 +353,71 @@ export async function buildExportWorkbook(pool: Pool): Promise<Buffer> {
   if (!sheets.length) sheets.push({ name: "empty", header: ["no tables"], rows: [] });
   return buildWorkbook(sheets);
 }
+
+// ---------------------------------------------------------------------------
+// Off-database copies.
+//
+// A dump stored in the same database shares its fate. The nightly job pulls the
+// dump and the Excel export through the token routes in dataRoutes, mails them
+// to the owner's own inbox, then writes down what actually landed here. The
+// Backups screen reads this row so it can state the truth about the safety net
+// instead of implying one exists.
+export type OffsiteDelivery = {
+  id: number;
+  createdAt: string;
+  channel: string;
+  recipient: string;
+  sentBy: string | null;
+  dumpFilename: string | null;
+  exportFilename: string | null;
+  dumpBytes: number | null;
+  exportBytes: number | null;
+  messageId: string | null;
+  tableCount: number | null;
+  rowCount: number | null;
+  note: string | null;
+};
+
+export async function ensureOffsiteTable(pool: Pool): Promise<void> {
+  await pool.query(`CREATE TABLE IF NOT EXISTS offsite_deliveries (
+    id serial PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    channel text NOT NULL,
+    recipient text NOT NULL,
+    sent_by text,
+    dump_filename text,
+    export_filename text,
+    dump_bytes integer,
+    export_bytes integer,
+    message_id text,
+    table_count integer,
+    row_count integer,
+    note text
+  )`);
+}
+
+export async function lastOffsiteDelivery(pool: Pool): Promise<OffsiteDelivery | null> {
+  await ensureOffsiteTable(pool);
+  const { rows } = await pool.query(
+    `SELECT id, created_at, channel, recipient, sent_by, dump_filename, export_filename,
+            dump_bytes, export_bytes, message_id, table_count, row_count, note
+       FROM offsite_deliveries ORDER BY created_at DESC LIMIT 1`,
+  );
+  if (!rows.length) return null;
+  const row = rows[0] as Record<string, unknown>;
+  return {
+    id: Number(row.id),
+    createdAt: new Date(row.created_at as string).toISOString(),
+    channel: String(row.channel),
+    recipient: String(row.recipient),
+    sentBy: (row.sent_by as string) ?? null,
+    dumpFilename: (row.dump_filename as string) ?? null,
+    exportFilename: (row.export_filename as string) ?? null,
+    dumpBytes: row.dump_bytes === null ? null : Number(row.dump_bytes),
+    exportBytes: row.export_bytes === null ? null : Number(row.export_bytes),
+    messageId: (row.message_id as string) ?? null,
+    tableCount: row.table_count === null ? null : Number(row.table_count),
+    rowCount: row.row_count === null ? null : Number(row.row_count),
+    note: (row.note as string) ?? null,
+  };
+}

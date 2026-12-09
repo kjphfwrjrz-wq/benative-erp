@@ -92,6 +92,34 @@ function MetricCard({ label, value, detail, tone = "default", icon: Icon }: { la
   </article>;
 }
 
+// One connection record for every surface: the drawer, the Overview tiles, the
+// Data health card, the products footnote, the sidebar and the top bar all read
+// this, so no screen can describe a store state the database does not have.
+function useStoreConnection() {
+  const status = trpc.shopify.status.useQuery();
+  const rows = status.data?.rows ?? [];
+  const identity = rows.find((row) => row.key === "shopify.identity");
+  const lastFull = rows.find((row) => row.key === "shopify");
+  const lastHook = rows.find((row) => row.key === "shopify.webhook");
+  const variantCount = status.data?.productCount ?? 0;
+  const orderCount = status.data?.orderCount ?? 0;
+  const stocked = status.data?.stocked ?? 0;
+  const connected = Boolean(identity?.lastStatus === "ok" && variantCount > 0);
+  const host = identity?.note?.split("\u00b7")[0]?.trim() || storeHost || "";
+  return {
+    connected,
+    host,
+    variantCount,
+    orderCount,
+    stocked,
+    lastSyncAt: lastFull?.lastRunAt ?? null,
+    lastSyncStatus: lastFull?.lastStatus ?? null,
+    lastWebhookAt: lastHook?.lastRunAt ?? null,
+    ordersLine: connected ? `${orderCount} orders synced from the store` : "No store connection recorded yet",
+    stockLine: connected ? (stocked ? `Stock synced for ${stocked} variants` : "Connected, no stock pulled yet") : "Stock not synced",
+  };
+}
+
 function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; syncing: boolean }) {
   const products = useMemo(() => {
     const grouped = new Map<string, CatalogItem[]>();
@@ -105,6 +133,7 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
   const orderValue = orders.reduce((sum, order) => sum + order.amount, 0);
   const expenseValue = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const soldOut = catalog.filter((item) => !item.available).length;
+  const conn = useStoreConnection();
   return <>
     <section className="hero-row">
       <div>
@@ -119,7 +148,7 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
     </section>
 
     <section className="metric-grid">
-      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${storeHost || "no store connected"}`} tone="green" icon={Boxes} />
+      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${conn.connected ? conn.host : "store not connected"}`} tone="green" icon={Boxes} />
       <MetricCard label="Open orders" value={formatNumber(orders.length)} detail={orders.length ? formatMoney(orderValue) : "No confirmed rows yet"} icon={ClipboardList} />
       <MetricCard label="Sold out variants" value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} />
       <MetricCard label="Recorded expenses" value={formatMoney(expenseValue)} detail={expenses.length ? `${expenses.length} entries` : "No confirmed rows yet"} icon={ReceiptText} />
@@ -129,15 +158,15 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
       <article className="panel chart-panel">
         <div className="panel-heading"><div><div className="eyebrow">Catalog</div><h2>Products and prices</h2></div><Pill tone="pending">Live from the store</Pill></div>
         {products.length ? <div className="mini-list">{products.slice(0, 7).map((product) => <div className="mini-row" key={product.handle}><div><strong>{product.title}</strong><small>{product.items.length} variant{product.items.length === 1 ? "" : "s"}</small></div><span className="number">{priceRange(product.items)}</span></div>)}</div> : <EmptyState title="No catalog rows yet" body="Press Sync store to pull the product list, variants, and prices from the shop." />}
-        <div className="panel-footnote"><span className="legend-dot moss" /> Pulled from {storeHost || "the store"} · stock quantities need the Shopify Admin API</div>
+        <div className="panel-footnote"><span className="legend-dot moss" /> {conn.connected ? `Pulled from ${conn.host} · ${conn.stockLine.toLowerCase()}` : "No store connection recorded yet"}</div>
       </article>
 
       <article className="panel sync-panel">
         <div className="panel-heading"><div><div className="eyebrow">Connections</div><h2>Data health</h2></div><Settings2 size={18} className="muted" /></div>
         <div className="sync-list">
-          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify catalog</strong><small>Public product feed · names, variants, prices</small></div><Pill tone={catalog.length ? "positive" : "pending"}>{catalog.length ? "Synced" : "Not synced"}</Pill></div>
-          <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>Shopify orders</strong><small>Needs an Admin API token for this store</small></div><Pill tone="pending">Manual</Pill></div>
-          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Courier</strong><small>Settlement input path</small></div><Pill tone="pending">Manual</Pill></div>
+          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify catalog</strong><small>{conn.connected ? `Admin API · ${conn.variantCount} variants with prices and stock` : "Admin API · nothing pulled yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? "Synced" : "Not synced"}</Pill></div>
+          <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>Shopify orders</strong><small>{conn.connected ? `Admin API plus live webhooks · ${conn.lastWebhookAt ? "receiving updates" : "waiting for the first webhook"}` : "Admin API · no successful read yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? `${conn.orderCount} orders` : "Not synced"}</Pill></div>
+          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Courier</strong><small>Recorded by the team, never overwritten by a sync</small></div><Pill tone="neutral">Team entry</Pill></div>
         </div>
         <button className="button button-quiet full-width" onClick={onSync}>View connection details <ArrowUpRight size={14} /></button>
       </article>
@@ -158,22 +187,23 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
 
 function Inventory({ catalog, onSync, syncing, focus }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean; focus?: { type: string; id: string; label?: string } | null }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "sold-out">("all");
+  const [filter, setFilter] = useState<"all" | "sold-out" | "in-stock">("all");
   useEffect(() => {
     if (focus?.type === "product") setQuery(focus.label ?? "");
   }, [focus]);
   const filtered = catalog.filter((item) => {
     const matches = `${item.sku ?? ""} ${item.title} ${item.variantTitle ?? ""}`.toLowerCase().includes(query.toLowerCase());
-    return matches && (filter === "all" || !item.available);
+    return matches && (filter === "all" || (filter === "sold-out" ? !item.available : item.available));
   });
   const products = new Set(catalog.map((item) => item.handle)).size;
+  const conn = useStoreConnection();
   return <>
-    <section className="page-heading"><div><div className="eyebrow">Catalog & stock</div><h1>Inventory</h1><p>{catalog.length ? `${catalog.length} variant rows pulled from ${storeHost || "the store"}. Quantities arrive once the store's Admin API token is connected.` : "No catalog rows yet. Sync the store to load products, variants, and prices."}</p></div><button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync catalog"}</button></section>
+    <section className="page-heading"><div><div className="eyebrow">Catalog & stock</div><h1>Inventory</h1><p>{catalog.length ? `${catalog.length} variant rows from ${conn.connected ? conn.host : "the store"}. ${conn.stockLine}.` : "No catalog rows yet. Sync the store to load products, variants, and prices."}</p></div><button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync catalog"}</button></section>
     <section className="metric-grid compact"><MetricCard label="Products" value={formatNumber(products)} detail="Active in the store" icon={Boxes} /><MetricCard label="Variants" value={formatNumber(catalog.length)} detail="Sizes and colors as listed" tone="green" icon={PackageCheck} /><MetricCard label="Sold out" value={formatNumber(catalog.filter((item) => !item.available).length)} detail="Store marks them unavailable" tone="rust" icon={CircleAlert} /></section>
     <article className="panel table-panel">
-      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search SKU, product, or variant" /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>All variants</button><button className={`filter-button ${filter === "sold-out" ? "active" : ""}`} onClick={() => setFilter("sold-out")}>Sold out</button><span className="filter-button" title="Stock quantities need the Shopify Admin API token"><ChevronDown size={14} /> Quantities · pending</span></div></div>
+      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search SKU, product, or variant" /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>All variants</button><button className={`filter-button ${filter === "sold-out" ? "active" : ""}`} onClick={() => setFilter("sold-out")}>Sold out</button><button className={`filter-button ${filter === "in-stock" ? "active" : ""}`} onClick={() => setFilter("in-stock")}>In stock</button></div></div>
       {filtered.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>SKU</th><th>Product</th><th>Variant</th><th>Type</th><th className="align-right">Price</th><th>Status</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><strong className="mono">{item.sku || "—"}</strong></td><td>{item.title}</td><td>{item.variantTitle ?? "Single variant"}</td><td className="muted">{item.handle}</td><td className="align-right number">{formatMoney(item.price)}</td><td>{item.available ? <Pill tone="positive">Available</Pill> : <Pill tone="danger">Sold out</Pill>}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{filtered.map((item) => <div className="data-card" key={item.id}><div className="data-card-head"><strong>{item.title}</strong><span>{formatMoney(item.price)}</span></div><div className="data-card-row"><span>Variant</span><b>{item.variantTitle ?? "Single variant"}</b></div><div className="data-card-row"><span>SKU</span><b className="mono">{item.sku || "—"}</b></div><div className="data-card-row"><span>Status</span><b>{item.available ? "In stock" : "Sold out"}</b></div></div>)}</div></> : <EmptyState title={catalog.length ? "No variants match" : "Catalog is empty"} body={catalog.length ? "Clear the search or the sold-out filter." : "Press Sync catalog to pull the product list from the store."} />}
-      <div className="table-footer">Showing {filtered.length} of {catalog.length} variants <span>Source: {storeHost || "not connected"}</span></div>
+      <div className="table-footer">Showing {filtered.length} of {catalog.length} variants <span>Source: {conn.connected ? conn.host : "not connected"}</span></div>
     </article>
   </>;
 }
@@ -376,6 +406,7 @@ function Backups() {
   const [error, setError] = useState("");
   const latest = statusQuery.data?.latest ?? null;
   const recent = statusQuery.data?.recent ?? [];
+  const offsite = statusQuery.data?.offsite ?? null;
   const size = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(value / 1024))} KB`;
   const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const run = async () => {
@@ -392,11 +423,29 @@ function Backups() {
       <div>
         <div className="eyebrow">Data safety</div>
         <h1>Backups</h1>
-        <p>A full copy of the database is taken once a day and the last 30 are kept. The Excel file is the readable copy you can keep anywhere.</p>
+        <p>A full copy of the database is taken once a day and the last 30 are kept inside it. A second copy leaves the database every night and lands in the owner's email, so losing the database does not lose the business.</p>
       </div>
       <button className="button button-primary" onClick={() => void run()} disabled={runBackup.isPending}><Database size={16} /> {runBackup.isPending ? "Backing up…" : "Back up now"}</button>
     </section>
     {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Backup failed</strong><p>{error}</p></div></div>}
+    <article className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel-heading"><div><div className="eyebrow">Outside the database</div><h2>{offsite ? "Copy delivered" : "Copy not sent yet"}</h2></div><Pill tone={offsite ? "positive" : "warning"}>{offsite ? "Delivered" : "Pending"}</Pill></div>
+      {offsite ? <div className="detail-list">
+        <div className="detail-row"><span>Sent to</span><strong>{offsite.recipient}</strong></div>
+        <div className="detail-row"><span>Landed</span><strong>{when(offsite.createdAt)}</strong></div>
+        <div className="detail-row"><span>Files</span><strong>{offsite.dumpFilename ?? "database dump"}{offsite.dumpBytes ? ` · ${size(offsite.dumpBytes)}` : ""} + {offsite.exportFilename ?? "Excel export"}{offsite.exportBytes ? ` · ${size(offsite.exportBytes)}` : ""}</strong></div>
+        <div className="detail-row"><span>Covered</span><strong>{offsite.tableCount ?? "—"} tables · {formatNumber(offsite.rowCount ?? 0)} rows</strong></div>
+      </div> : <p className="muted">The nightly copy leaves the database and lands in the owner's own email. Until the first one arrives, the only copy is the one inside this database.</p>}
+      <div className="callout" dir="rtl" style={{ marginTop: 12, textAlign: "right" }}>
+        <ShieldCheck size={17} />
+        <div>
+          <strong>لو حصلت مشكلة</strong>
+          <p>النسخ الاحتياطية بتتاخد كل يوم، وآخر ٣٠ نسخة محفوظة. غير كده، نسخة كاملة بتتبعت كل ليلة على إيميلك، فبتفضل موجودة عندك حتى لو حصل أي حاجة للنظام.</p>
+          <p>لو النظام وقع: (١) نزّل آخر نسخة من الزرار تحت، أو هاتها من إيميلك. (٢) ارفع الملف على قاعدة بيانات جديدة. (٣) شغّل النظام عليها واتأكد إن عدد الأوردرات والمخزون زي ما هما.</p>
+          <p>والأهم: شوبيفاي لسه فيه الأوردرات والمنتجات والمخزون، فمهما حصل للنظام، بيانات المتجر نفسها مش هتضيع.</p>
+        </div>
+      </div>
+    </article>
     <section className="metric-grid">
       <MetricCard label="Last backup" value={latest ? when(latest.createdAt) : "None yet"} detail={latest ? `${latest.tableCount} tables · ${formatNumber(latest.rowCount)} rows · ${size(latest.sizeBytes)}` : "The first one runs on the next start"} tone={latest ? "green" : "rust"} icon={Database} />
       <MetricCard label="Restore test" value={latest?.restoreOk === true ? "Passed" : latest?.restoreOk === false ? "Failed" : "Pending"} detail={latest?.restoreNote ?? "Checks the newest backup automatically"} tone={latest?.restoreOk === true ? "green" : latest?.restoreOk === false ? "rust" : "default"} icon={ShieldCheck} />
@@ -596,6 +645,7 @@ export default function Home() {
   const createOrder = trpc.orders.create.useMutation();
   const createExpense = trpc.expenses.create.useMutation();
   const catalogSync = trpc.catalog.sync.useMutation();
+  const conn = useStoreConnection();
 
   const orders: Order[] = useMemo(
     () =>
@@ -698,11 +748,11 @@ export default function Home() {
       <div className="brand-lockup"><div className="brand-rule" /><div><span className="brand-name">{brandUpper}</span><span className="brand-sub">{brand.subtitle.toUpperCase()}</span></div></div>
       <div className="workspace-switch"><span className="avatar">{brand.initials}</span><div><strong>{brand.name} team</strong><small>Shared workspace</small></div><ChevronDown size={14} className="muted" /></div>
       <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{label}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{catalog.length ? "Catalog synced" : "No catalog yet"}</strong><span>{catalog.length} variants · {orders.length} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => openDrawer("password")}><ShieldCheck size={17} /><span>Password</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
+      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{conn.connected ? "Store connected" : "No store yet"}</strong><span>{conn.variantCount} variants · {conn.orderCount} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => openDrawer("password")}><ShieldCheck size={17} /><span>Password</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
     </aside>
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
-      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
+      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : conn.connected ? "Store connected" : "No store connection"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
       <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {searchOpen && <div className="search-backdrop" onClick={() => setSearchOpen(false)}><div className="search-panel" onClick={(event) => event.stopPropagation()}>
