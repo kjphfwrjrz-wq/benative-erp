@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { brand, brandUpper } from "@/brand";
 
 export default function Login() {
   const [password, setPassword] = useState("");
@@ -39,8 +40,8 @@ export default function Login() {
         <div className="brand-lockup">
           <div className="brand-rule" />
           <div>
-            <span className="brand-name">BE NATIVE</span>
-            <span className="brand-sub">OPERATIONS ERP</span>
+            <span className="brand-name">{brandUpper}</span>
+            <span className="brand-sub">{brand.subtitle.toUpperCase()}</span>
           </div>
         </div>
         <h1>Team sign in</h1>

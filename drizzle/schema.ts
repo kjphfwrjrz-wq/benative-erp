@@ -1,4 +1,4 @@
-import { date, index, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, index, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * The Postgres schema for the Be Native workspace.
@@ -44,6 +44,31 @@ export const expenses = pgTable(
   (table) => [index("expenses_spent_on_idx").on(table.spentOn)],
 );
 
+/**
+ * Product catalog pulled from the store's public product feed. One row per
+ * variant so sizes and colors stay separate, as the store lists them.
+ */
+export const products = pgTable(
+  "products",
+  {
+    /** `${handle}:${variantId}` */
+    id: text("id").primaryKey(),
+    storeDomain: text("store_domain").notNull(),
+    handle: text("handle").notNull(),
+    title: text("title").notNull(),
+    variantTitle: text("variant_title"),
+    sku: text("sku"),
+    price: numeric("price", { precision: 12, scale: 2 }).notNull().default("0"),
+    productType: text("product_type"),
+    imageUrl: text("image_url"),
+    available: boolean("available").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("products_handle_idx").on(table.handle), index("products_store_idx").on(table.storeDomain)],
+);
+
+export type ProductRow = typeof products.$inferSelect;
+export type InsertProduct = typeof products.$inferInsert;
 export type OrderRow = typeof orders.$inferSelect;
 export type InsertOrder = typeof orders.$inferInsert;
 export type ExpenseRow = typeof expenses.$inferSelect;

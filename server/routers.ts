@@ -1,12 +1,13 @@
 import { TRPCError } from "@trpc/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { expenses, orders } from "../drizzle/schema";
+import { expenses, orders, products } from "../drizzle/schema";
+import { ENV } from "./_core/env";
 import { getDb } from "./db";
 import { clearSessionCookie } from "./_core/auth";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
-const SHOPIFY_ENDPOINT = "https://31b1d6-2.myshopify.com/admin/api/2026-10/graphql.json";
+const shopifyEndpoint = () => `https://${ENV.shopifyStore}/admin/api/2026-10/graphql.json`;
 
 function requireDb() {
   const db = getDb();
@@ -54,7 +55,7 @@ type ShopifyResponse = {
 async function fetchShopify() {
   const token = process.env.SHOPIFY_ADMIN_API_TOKEN;
   if (!token) throw new Error("SHOPIFY_ADMIN_API_TOKEN is not configured on the server");
-  const response = await fetch(SHOPIFY_ENDPOINT, {
+  const response = await fetch(shopifyEndpoint(), {
     method: "POST",
     headers: { "content-type": "application/json", "x-shopify-access-token": token },
     body: JSON.stringify({ query: shopifyQuery }),
@@ -159,6 +160,66 @@ export const appRouter = router({
         return { ...row, amount: Number(row.amount) };
       }),
   }),
+  catalog: router({
+    list: protectedProcedure.query(async () => {
+      const db = requireDb();
+      const rows = await db.select().from(products).orderBy(products.title).limit(2000);
+      return rows.map((row) => ({ ...row, price: Number(row.price) }));
+    }),
+    /**
+     * Reads the store's public product feed, so the catalog works without an
+     * Admin API token. Stock quantities and orders still need the token.
+     */
+    sync: protectedProcedure.mutation(async () => {
+      const db = requireDb();
+      const raw = ENV.storeDomain || ENV.shopifyStore;
+      const base = (raw.startsWith("http") ? raw : `https://${raw}`).replace(/\/+$/, "");
+      const response = await fetch(`${base}/products.json?limit=250`, {
+        headers: { accept: "application/json", "user-agent": `${ENV.appName} ERP catalog sync` },
+      });
+      if (!response.ok) throw new Error(`The store catalog returned ${response.status}. Check STORE_DOMAIN.`);
+      const payload = (await response.json()) as { products?: any[] };
+      const storeDomain = base.replace(/^https?:\/\//, "");
+      const rows = (payload.products ?? []).flatMap((product: any) =>
+        (product.variants ?? []).map((variant: any) => ({
+          id: `${product.handle}:${variant.id}`,
+          storeDomain,
+          handle: String(product.handle ?? ""),
+          title: String(product.title ?? "Untitled"),
+          variantTitle: variant.title && variant.title !== "Default Title" ? String(variant.title) : null,
+          sku: variant.sku ? String(variant.sku) : null,
+          price: Number(variant.price ?? 0).toFixed(2),
+          productType: product.product_type ? String(product.product_type) : null,
+          imageUrl: product.images?.[0]?.src ? String(product.images[0].src) : null,
+          available: variant.available !== false,
+        })),
+      );
+      for (const row of rows) {
+        await db
+          .insert(products)
+          .values(row)
+          .onConflictDoUpdate({
+            target: products.id,
+            set: {
+              title: row.title,
+              variantTitle: row.variantTitle,
+              sku: row.sku,
+              price: row.price,
+              productType: row.productType,
+              imageUrl: row.imageUrl,
+              available: row.available,
+              updatedAt: new Date(),
+            },
+          });
+      }
+      return {
+        store: storeDomain,
+        products: new Set(rows.map((row) => row.handle)).size,
+        variants: rows.length,
+        syncedAt: new Date().toISOString(),
+      };
+    }),
+  }),
   shopify: router({
     sync: protectedProcedure.mutation(async () => {
       const db = requireDb();
@@ -201,8 +262,8 @@ export const appRouter = router({
       );
       return {
         connected: true,
-        store: data.shop?.myshopifyDomain ?? "31b1d6-2.myshopify.com",
-        shopName: data.shop?.name ?? "Be Native",
+        store: data.shop?.myshopifyDomain ?? ENV.shopifyStore,
+        shopName: data.shop?.name ?? ENV.appName,
         syncedAt: new Date().toISOString(),
         imported: rows.length,
         inventory,

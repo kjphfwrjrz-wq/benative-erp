@@ -20,7 +20,7 @@ export type SessionUser = {
 export const SHARED_USER: SessionUser = {
   id: 1,
   openId: "shared",
-  name: "Be Native team",
+  name: `${ENV.appName} team`,
   email: null,
   role: "admin",
 };

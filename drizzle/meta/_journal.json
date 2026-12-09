@@ -8,6 +8,13 @@
       "when": 1796834860751,
       "tag": "0000_melodic_scrambler",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796839479086,
+      "tag": "0001_panoramic_maverick",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
+import { brandPayload } from "./env";
 
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
@@ -61,14 +62,24 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
+  // Every response for the SPA shell carries this workspace's branding.
+  const brandScript = `<script>window.__BRAND__=${JSON.stringify(brandPayload()).replace(/</g, "\\u003c")}</script>`;
+  const renderShell = (_req: express.Request, res: express.Response) => {
+    const indexPath = path.resolve(distPath, "index.html");
+    let html = fs.readFileSync(indexPath, "utf-8");
+    html = html
+      .replace(/<title>[^<]*<\/title>/, `<title>${brandPayload().name} ERP</title>`)
+      .replace("</head>", `${brandScript}</head>`);
+    res.status(200).set({ "Content-Type": "text/html" }).end(html);
+  };
+
   // the app's not-found page keeps a real 404 status for crawlers
   app.get("/404", (_req, res) => {
-    res.status(404).sendFile(path.resolve(distPath, "index.html"));
+    res.status(404);
+    renderShell(_req, res);
   });
 
   // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
-  });
+  app.use("*", renderShell);
 }
 

@@ -6,4 +6,28 @@ export const ENV = {
   get shopifyToken() { return process.env.SHOPIFY_ADMIN_API_TOKEN ?? ""; },
   get runMigrations() { return process.env.RUN_MIGRATIONS !== "false"; },
   get isProduction() { return process.env.NODE_ENV === "production"; },
+  // Branding: one build serves every workspace, so the name lives in the env.
+  get appName() { return (process.env.APP_NAME ?? "").trim() || "Be Native"; },
+  get appSubtitle() { return (process.env.APP_SUBTITLE ?? "").trim() || "Operations ERP"; },
+  get storeDomain() { return (process.env.STORE_DOMAIN ?? "").trim(); },
+  get currency() { return (process.env.CURRENCY ?? "").trim() || "EGP"; },
+  get shopifyStore() { return (process.env.SHOPIFY_STORE ?? "").trim() || "31b1d6-2.myshopify.com"; },
 };
+
+function initialsOf(name: string) {
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "ERP";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+/** The object the client reads from window.__BRAND__. */
+export function brandPayload() {
+  return {
+    name: ENV.appName,
+    subtitle: ENV.appSubtitle,
+    storeDomain: ENV.storeDomain,
+    currency: ENV.currency,
+    initials: initialsOf(ENV.appName),
+  };
+}

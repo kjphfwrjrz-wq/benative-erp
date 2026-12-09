@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { brand, brandUpper, storeHost } from "@/brand";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -26,11 +27,11 @@ import {
   Languages,
   LogOut,
 } from "lucide-react";
-import { inventorySeed, productNames, sourceNotes, type InventoryItem } from "@/data";
 
 type ModuleKey = "overview" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting";
 type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
+type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
 
 const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -46,8 +47,16 @@ const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[
 
 
 const formatNumber = (value: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
-const formatMoney = (value: number) => value === 0 ? "—" : `EGP ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)}`;
+const formatMoney = (value: number) => value === 0 ? "—" : `${brand.currency} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)}`;
 const statusClass = (status: string) => status.toLowerCase().replaceAll(" ", "-");
+const today = () => new Date().toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+const priceRange = (items: CatalogItem[]) => {
+  if (!items.length) return "—";
+  const prices = items.map((item) => item.price);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return min === max ? formatMoney(min) : `${formatMoney(min)} – ${formatMoney(max)}`;
+};
 
 function Pill({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "positive" | "warning" | "danger" | "pending" }) {
   return <span className={`pill pill-${tone}`}>{children}</span>;
@@ -71,54 +80,52 @@ function MetricCard({ label, value, detail, tone = "default", icon: Icon }: { la
   </article>;
 }
 
-function Overview({ inventory, orders, expenses, onSync }: { inventory: InventoryItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void }) {
-  const totalOnHand = inventory.reduce((sum, item) => sum + item.onHand, 0);
-  const lowStock = inventory.filter((item) => item.onHand < 5);
+function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; syncing: boolean }) {
+  const products = useMemo(() => {
+    const grouped = new Map<string, CatalogItem[]>();
+    for (const item of catalog) {
+      const list = grouped.get(item.handle) ?? [];
+      list.push(item);
+      grouped.set(item.handle, list);
+    }
+    return Array.from(grouped.entries()).map(([handle, items]) => ({ handle, title: items[0].title, items }));
+  }, [catalog]);
   const orderValue = orders.reduce((sum, order) => sum + order.amount, 0);
   const expenseValue = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const products = new Set(inventory.map((item) => item.item)).size;
+  const soldOut = catalog.filter((item) => !item.available).length;
   return <>
     <section className="hero-row">
       <div>
-        <div className="eyebrow">Wednesday, 09 December 2026 · Be Native HQ</div>
+        <div className="eyebrow">{today()} · {brand.name} HQ</div>
         <h1>Today’s operating picture<span className="olive-dot">.</span></h1>
-        <p className="lede">A single view across inventory, orders, fulfillment, and the ledger.</p>
+        <p className="lede">A single view across the catalog, orders, fulfillment, and the ledger.</p>
       </div>
       <div className="hero-actions">
-        <button className="button button-secondary" onClick={onSync}><RefreshCw size={15} /> Check Shopify</button>
+        <button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync store"}</button>
         <button className="button button-primary"><Plus size={16} /> New activity</button>
       </div>
     </section>
 
     <section className="metric-grid">
-      <MetricCard label="On-hand units" value={formatNumber(totalOnHand)} detail={`${products} products · tracker source`} tone="green" icon={Boxes} />
+      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${storeHost || "no store connected"}`} tone="green" icon={Boxes} />
       <MetricCard label="Open orders" value={formatNumber(orders.length)} detail={orders.length ? formatMoney(orderValue) : "No confirmed rows yet"} icon={ClipboardList} />
-      <MetricCard label="Low-stock variants" value={formatNumber(lowStock.length)} detail={lowStock.length ? "Review replenishment" : "Nothing below reorder level"} tone={lowStock.length ? "rust" : "green"} icon={CircleAlert} />
+      <MetricCard label="Sold out variants" value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} />
       <MetricCard label="Recorded expenses" value={formatMoney(expenseValue)} detail={expenses.length ? `${expenses.length} entries` : "No confirmed rows yet"} icon={ReceiptText} />
     </section>
 
     <section className="dashboard-grid">
       <article className="panel chart-panel">
-        <div className="panel-heading"><div><div className="eyebrow">Inventory movement</div><h2>Stock position</h2></div><Pill tone="pending">Manual cost fields</Pill></div>
-        <div className="chart-wrap">
-          <div className="chart-axis"><span>50</span><span>25</span><span>0</span></div>
-          <div className="bars" aria-label="Inventory units by product">
-            {Array.from(new Set(inventory.map((item) => item.item))).map((product, index) => {
-              const qty = inventory.filter((item) => item.item === product).reduce((sum, item) => sum + item.onHand, 0);
-              const height = Math.max(10, Math.min(100, qty * 1.8));
-              return <div className="bar-column" key={product}><div className="bar-value">{qty}</div><div className="bar" style={{ height: `${height}%`, animationDelay: `${index * 40}ms` }} /><span>{product.split(" ").slice(0, 2).join(" ")}</span></div>;
-            })}
-          </div>
-        </div>
-        <div className="panel-footnote"><span className="legend-dot moss" /> Current on-hand from supplied tracker <span className="muted">· prices and cost are not confirmed</span></div>
+        <div className="panel-heading"><div><div className="eyebrow">Catalog</div><h2>Products and prices</h2></div><Pill tone="pending">Live from the store</Pill></div>
+        {products.length ? <div className="mini-list">{products.slice(0, 7).map((product) => <div className="mini-row" key={product.handle}><div><strong>{product.title}</strong><small>{product.items.length} variant{product.items.length === 1 ? "" : "s"}</small></div><span className="number">{priceRange(product.items)}</span></div>)}</div> : <EmptyState title="No catalog rows yet" body="Press Sync store to pull the product list, variants, and prices from the shop." />}
+        <div className="panel-footnote"><span className="legend-dot moss" /> Pulled from {storeHost || "the store"} · stock quantities need the Shopify Admin API</div>
       </article>
 
       <article className="panel sync-panel">
         <div className="panel-heading"><div><div className="eyebrow">Connections</div><h2>Data health</h2></div><Settings2 size={18} className="muted" /></div>
         <div className="sync-list">
-          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify</strong><small>Read-only connector · orders and inventory import</small></div><Pill tone="positive">Connected</Pill></div>
-          <div className="sync-row"><span className="source-mark tracker-mark">X</span><div><strong>Be Native tracker</strong><small>Inventory loaded · {sourceNotes.inventoryRows} variants</small></div><Pill tone="positive">Loaded</Pill></div>
-          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Faster Delivery</strong><small>Settlement input path</small></div><Pill tone="pending">Manual</Pill></div>
+          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify catalog</strong><small>Public product feed · names, variants, prices</small></div><Pill tone={catalog.length ? "positive" : "pending"}>{catalog.length ? "Synced" : "Not synced"}</Pill></div>
+          <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>Shopify orders</strong><small>Needs an Admin API token for this store</small></div><Pill tone="pending">Manual</Pill></div>
+          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Courier</strong><small>Settlement input path</small></div><Pill tone="pending">Manual</Pill></div>
         </div>
         <button className="button button-quiet full-width" onClick={onSync}>View connection details <ArrowUpRight size={14} /></button>
       </article>
@@ -126,8 +133,8 @@ function Overview({ inventory, orders, expenses, onSync }: { inventory: Inventor
 
     <section className="dashboard-grid lower-grid">
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">Exceptions</div><h2>Needs attention</h2></div><Pill>{lowStock.length} items</Pill></div>
-        {lowStock.length ? <div className="mini-list">{lowStock.slice(0, 5).map((item) => <div className="mini-row" key={item.code}><div><strong>{item.item}</strong><small>{item.variant} · {item.code}</small></div><span className="number rust-text">{item.onHand} left</span></div>)}</div> : <EmptyState title="No stock exceptions" body="Inventory has no confirmed low-stock rows at the current threshold." />}
+        <div className="panel-heading"><div><div className="eyebrow">Exceptions</div><h2>Needs attention</h2></div><Pill>{soldOut} variants</Pill></div>
+        {soldOut ? <div className="mini-list">{catalog.filter((item) => !item.available).slice(0, 5).map((item) => <div className="mini-row" key={item.id}><div><strong>{item.title}</strong><small>{item.variantTitle ?? "Single variant"}</small></div><span className="number rust-text">Sold out</span></div>)}</div> : <EmptyState title="No catalog exceptions" body="Every variant the store lists is available." />}
       </article>
       <article className="panel">
         <div className="panel-heading"><div><div className="eyebrow">Recent activity</div><h2>Latest entries</h2></div><button className="text-button">View all <ArrowUpRight size={14} /></button></div>
@@ -137,21 +144,21 @@ function Overview({ inventory, orders, expenses, onSync }: { inventory: Inventor
   </>;
 }
 
-function Inventory({ inventory }: { inventory: InventoryItem[] }) {
+function Inventory({ catalog, onSync, syncing }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "low">("all");
-  const filtered = inventory.filter((item) => {
-    const matches = `${item.code} ${item.item} ${item.variant}`.toLowerCase().includes(query.toLowerCase());
-    return matches && (filter === "all" || item.onHand < 5);
+  const [filter, setFilter] = useState<"all" | "sold-out">("all");
+  const filtered = catalog.filter((item) => {
+    const matches = `${item.sku ?? ""} ${item.title} ${item.variantTitle ?? ""}`.toLowerCase().includes(query.toLowerCase());
+    return matches && (filter === "all" || !item.available);
   });
-  const totalOnHand = inventory.reduce((sum, item) => sum + item.onHand, 0);
+  const products = new Set(catalog.map((item) => item.handle)).size;
   return <>
-    <section className="page-heading"><div><div className="eyebrow">Catalog & stock</div><h1>Inventory</h1><p>50 variant rows loaded from the Be Native tracker. Costs and sale prices remain manual inputs until verified.</p></div><button className="button button-primary"><Plus size={16} /> Receive stock</button></section>
-    <section className="metric-grid compact"><MetricCard label="Variants" value={formatNumber(inventory.length)} detail="Across 13 products" icon={Boxes} /><MetricCard label="On hand" value={formatNumber(totalOnHand)} detail="Opening quantity from tracker" tone="green" icon={PackageCheck} /><MetricCard label="Low stock" value={formatNumber(inventory.filter((item) => item.onHand < 5).length)} detail="Threshold: below 5 units" tone="rust" icon={CircleAlert} /></section>
+    <section className="page-heading"><div><div className="eyebrow">Catalog & stock</div><h1>Inventory</h1><p>{catalog.length ? `${catalog.length} variant rows pulled from ${storeHost || "the store"}. Quantities arrive once the store's Admin API token is connected.` : "No catalog rows yet. Sync the store to load products, variants, and prices."}</p></div><button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync catalog"}</button></section>
+    <section className="metric-grid compact"><MetricCard label="Products" value={formatNumber(products)} detail="Active in the store" icon={Boxes} /><MetricCard label="Variants" value={formatNumber(catalog.length)} detail="Sizes and colors as listed" tone="green" icon={PackageCheck} /><MetricCard label="Sold out" value={formatNumber(catalog.filter((item) => !item.available).length)} detail="Store marks them unavailable" tone="rust" icon={CircleAlert} /></section>
     <article className="panel table-panel">
-      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search SKU, product, or variant" /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>All variants</button><button className={`filter-button ${filter === "low" ? "active" : ""}`} onClick={() => setFilter("low")}>Low stock</button><span className="filter-button" title="Warehouse selection will be enabled when warehouse master data is connected"><ChevronDown size={14} /> Main warehouse · pending</span></div></div>
-      <div className="table-scroll"><table><thead><tr><th>SKU / code</th><th>Product</th><th>Variant</th><th className="align-right">On hand</th><th className="align-right">Reserved</th><th>Cost</th><th>Sale price</th><th>Status</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.code}><td><strong className="mono">{item.code}</strong></td><td>{item.item}</td><td>{item.variant}</td><td className="align-right number">{item.onHand}</td><td className="align-right number muted">Manual</td><td className="muted">{item.unitCost ? formatMoney(item.unitCost) : "Manual"}</td><td className="muted">{item.salePrice ? formatMoney(item.salePrice) : "Manual"}</td><td>{item.onHand < 5 ? <Pill tone="danger">Low stock</Pill> : <Pill tone="positive">Healthy</Pill>}</td></tr>)}</tbody></table></div>
-      <div className="table-footer">Showing {filtered.length} of {inventory.length} variants <span>Source: {sourceNotes.tracker}</span></div>
+      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search SKU, product, or variant" /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>All variants</button><button className={`filter-button ${filter === "sold-out" ? "active" : ""}`} onClick={() => setFilter("sold-out")}>Sold out</button><span className="filter-button" title="Stock quantities need the Shopify Admin API token"><ChevronDown size={14} /> Quantities · pending</span></div></div>
+      {filtered.length ? <div className="table-scroll"><table><thead><tr><th>SKU</th><th>Product</th><th>Variant</th><th>Type</th><th className="align-right">Price</th><th>Status</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><strong className="mono">{item.sku || "—"}</strong></td><td>{item.title}</td><td>{item.variantTitle ?? "Single variant"}</td><td className="muted">{item.handle}</td><td className="align-right number">{formatMoney(item.price)}</td><td>{item.available ? <Pill tone="positive">Available</Pill> : <Pill tone="danger">Sold out</Pill>}</td></tr>)}</tbody></table></div> : <EmptyState title={catalog.length ? "No variants match" : "Catalog is empty"} body={catalog.length ? "Clear the search or the sold-out filter." : "Press Sync catalog to pull the product list from the store."} />}
+      <div className="table-footer">Showing {filtered.length} of {catalog.length} variants <span>Source: {storeHost || "not connected"}</span></div>
     </article>
   </>;
 }
@@ -162,7 +169,7 @@ function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () =>
   const filtered = orders.filter((order) => (status === "All statuses" || order.status === status) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
   return <>
     <section className="page-heading"><div><div className="eyebrow">Sales operations</div><h1>Orders</h1><p>Every order moves from confirmation to dispatch, delivery, or return.</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
-    <article className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div><div className="toolbar-actions"><div className="eyebrow">{orders.length ? `${orders.length} confirmed orders` : "No confirmed orders in tracker"}</div><select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}><option>All statuses</option><option>Confirmed</option><option>Packing</option><option>Shipped</option><option>Delivered</option><option>Returned</option></select></div></div>{filtered.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><strong>{order.id}</strong></td><td>{order.customer}</td><td>{order.product}</td><td>{order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td><Pill tone={order.status === "Delivered" ? "positive" : "warning"}>{order.status}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="Order pipeline is clear" body="The tracker contained no confirmed order rows. Use New order to add a workspace entry, or connect Shopify when the Admin API token is ready." action="Add first order" />}</article>
+    <article className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div><div className="toolbar-actions"><div className="eyebrow">{orders.length ? `${orders.length} confirmed orders` : "No confirmed orders yet"}</div><select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}><option>All statuses</option><option>Confirmed</option><option>Packing</option><option>Shipped</option><option>Delivered</option><option>Returned</option></select></div></div>{filtered.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><strong>{order.id}</strong></td><td>{order.customer}</td><td>{order.product}</td><td>{order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td><Pill tone={order.status === "Delivered" ? "positive" : "warning"}>{order.status}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="Order pipeline is clear" body="No orders have been recorded yet. Use New order to add one, or connect the store's Admin API token to import them." action="Add first order" />}</article>
   </>;
 }
 
@@ -183,38 +190,38 @@ function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: 
 }
 
 function Expenses({ expenses, openNewExpense }: { expenses: Expense[]; openNewExpense: () => void }) {
-  return <><section className="page-heading"><div><div className="eyebrow">Operating costs</div><h1>Expenses</h1><p>Factory, operating, shipping, payroll, and other expenses flow into the ledger.</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>Expense</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">Manual entry</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="No expense entries yet" body="The supplied tracker had no confirmed expense rows. Add an entry to begin the source-linked ledger flow." action="Add expense" />}</article></>;
+  return <><section className="page-heading"><div><div className="eyebrow">Operating costs</div><h1>Expenses</h1><p>Factory, operating, shipping, payroll, and other expenses flow into the ledger.</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>Expense</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">Manual entry</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="No expense entries yet" body="Add an entry to begin the source-linked ledger flow." action="Add expense" />}</article></>;
 }
 
-function AppDrawer({ onClose, onSync, context = "sync" }: { onClose: () => void; onSync: () => void; context?: ModuleKey | "sync" }) {
+function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: () => void; onSync: () => void; syncing: boolean; context?: ModuleKey | "sync" }) {
   const moduleCopy: Partial<Record<ModuleKey, { kicker: string; title: string; body: string; label: string }>> = {
     procurement: { kicker: "Procurement workflow", title: "Purchase order setup", body: "The operating model is ready for supplier, warehouse, expected shipping, line items, GRN receiving, and landed-cost allocation. Persistent entry will be enabled with the database workflow.", label: "Review procurement model" },
-    customers: { kicker: "Customer workflow", title: "Customer records", body: "Customer identity, phone, city, address, order history, and delivery context belong here. No customer rows were present in the supplied tracker.", label: "Review customer model" },
+    customers: { kicker: "Customer workflow", title: "Customer records", body: "Customer identity, phone, city, address, order history, and delivery context belong here.", label: "Review customer model" },
     returns: { kicker: "Returns workflow", title: "Return disposition", body: "RTO and post-delivery returns will record restock versus quarantine, refund amount, carrier cost, and reversed COGS.", label: "Review return model" },
-    courier: { kicker: "Carrier workflow", title: "Faster settlement input", body: "Faster stays manual until the business provides a verified API or statement export. Settlement rows will reconcile collected COD, shipping deductions, RTO fees, and net payout.", label: "Acknowledge manual path" },
+    courier: { kicker: "Carrier workflow", title: "Courier settlement input", body: "The courier stays manual until the business provides a verified API or statement export. Settlement rows will reconcile collected COD, shipping deductions, RTO fees, and net payout.", label: "Acknowledge manual path" },
     accounting: { kicker: "Accounting workflow", title: "Source-linked journal", body: "The ERP model includes accounts, journal entries, and journal lines. The next persistent phase will post balanced entries from GRN, order, return, settlement, expense, and adjustment sources.", label: "Review accounting model" },
   };
   const copy = context === "sync" ? null : moduleCopy[context];
-  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}><div className="drawer-header"><div><div className="eyebrow">{copy?.kicker ?? "Connection detail"}</div><h2>{copy?.title ?? "Shopify read-only sync"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="drawer-body">{copy ? <><div className="callout"><CircleAlert size={17} /><div><strong>Mapped, not yet persistent</strong><p>{copy.body}</p></div></div><div className="detail-row"><span>Source status</span><strong>ERP model captured · manual workspace mode</strong></div><div className="detail-row"><span>Next step</span><strong>Connect this module to the managed database and role permissions.</strong></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> {copy.label}</button></> : <><div className="callout"><Check size={17} /><div><strong>Shopify connector authorized</strong><p>Use the sync action to read the latest orders and active product inventory into this workspace. Shopify remains read-only from the ERP.</p></div></div><div className="detail-row"><span>Store</span><strong>BE NATIVE · 31b1d6-2.myshopify.com</strong></div><div className="detail-row"><span>Imported data</span><strong>Orders and active product variants · saved to Postgres</strong></div><div className="detail-row"><span>Last trusted source</span><strong>Shopify connector plus Be Native tracker workbook</strong></div><button className="button button-primary full-width" onClick={onSync}><RefreshCw size={15} /> Sync orders & inventory</button></>}</div></aside></div>;
+  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}><div className="drawer-header"><div><div className="eyebrow">{copy?.kicker ?? "Connection detail"}</div><h2>{copy?.title ?? "Store sync"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="drawer-body">{copy ? <><div className="callout"><CircleAlert size={17} /><div><strong>Mapped, not yet persistent</strong><p>{copy.body}</p></div></div><div className="detail-row"><span>Source status</span><strong>ERP model captured · manual workspace mode</strong></div><div className="detail-row"><span>Next step</span><strong>Connect this module to the managed database and role permissions.</strong></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> {copy.label}</button></> : <><div className="callout"><Check size={17} /><div><strong>Store connector</strong><p>Sync pulls the product list, variants, and prices from the storefront. Orders and stock quantities need the store's Admin API token, which is not connected for this workspace yet.</p></div></div><div className="detail-row"><span>Store</span><strong>{storeHost ? `${brandUpper} · ${storeHost}` : "Not connected"}</strong></div><div className="detail-row"><span>Catalog</span><strong>Public product feed · saved to Postgres</strong></div><div className="detail-row"><span>Orders</span><strong>Admin API token required</strong></div><button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync catalog"}</button></>}</div></aside></div>;
 }
 
 export default function Home() {
   const [activeModule, setActiveModule] = useState<ModuleKey>("overview");
-  const [inventory] = useState(inventorySeed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync">("sync");
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState<"order" | "expense" | null>(null);
-  const [language, setLanguage] = useState<"en" | "ar">(() => (localStorage.getItem("benative-language") as "en" | "ar") || "en");
+  const [language, setLanguage] = useState<"en" | "ar">(() => (localStorage.getItem("erp-language") as "en" | "ar") || "en");
   const [actionError, setActionError] = useState("");
 
   const utils = trpc.useUtils();
   const { logout } = useAuth();
   const ordersQuery = trpc.orders.list.useQuery();
   const expensesQuery = trpc.expenses.list.useQuery();
+  const catalogQuery = trpc.catalog.list.useQuery();
   const createOrder = trpc.orders.create.useMutation();
   const createExpense = trpc.expenses.create.useMutation();
-  const shopifySync = trpc.shopify.sync.useMutation();
+  const catalogSync = trpc.catalog.sync.useMutation();
 
   const orders: Order[] = useMemo(
     () =>
@@ -242,21 +249,33 @@ export default function Home() {
       })),
     [expensesQuery.data],
   );
+  const catalog: CatalogItem[] = useMemo(
+    () =>
+      (catalogQuery.data ?? []).map((row) => ({
+        id: row.id,
+        title: row.title,
+        variantTitle: row.variantTitle,
+        sku: row.sku,
+        price: Number(row.price),
+        available: row.available,
+        handle: row.handle,
+      })),
+    [catalogQuery.data],
+  );
 
   const shopifyCount = orders.filter((order) => order.source === "shopify").length;
-  const loadError = ordersQuery.error ?? expensesQuery.error ?? null;
+  const loadError = ordersQuery.error ?? expensesQuery.error ?? catalogQuery.error ?? null;
   const activeLabel = navItems.find((item) => item.key === activeModule)?.label ?? "Overview";
-  const overviewProps = useMemo(() => ({ inventory, orders, expenses }), [inventory, orders, expenses]);
   const go = (module: ModuleKey) => { setActiveModule(module); setMobileNav(false); };
   const openDrawer = (context: ModuleKey | "sync" = "sync") => { setDrawerContext(context); setDrawerOpen(true); };
-  const syncShopify = async () => {
+  const syncStore = async () => {
     setActionError("");
     try {
-      await shopifySync.mutateAsync();
-      await utils.orders.invalidate();
+      await catalogSync.mutateAsync();
+      await utils.catalog.invalidate();
       setDrawerOpen(false);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Shopify sync failed.");
+      setActionError(error instanceof Error ? error.message : "Store sync failed.");
     }
   };
   const saveEntry = async (entry: Order | Expense) => {
@@ -286,28 +305,28 @@ export default function Home() {
       setActionError(error instanceof Error ? error.message : "Could not save the entry.");
     }
   };
-  const changeLanguage = (next: "en" | "ar") => { setLanguage(next); localStorage.setItem("benative-language", next); };
+  const changeLanguage = (next: "en" | "ar") => { setLanguage(next); localStorage.setItem("erp-language", next); };
+  const productOptions = useMemo(() => Array.from(new Set(catalog.map((item) => item.title))), [catalog]);
 
   return <div className="erp-app">
     <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-      <div className="brand-lockup"><div className="brand-rule" /><div><span className="brand-name">BE NATIVE</span><span className="brand-sub">OPERATIONS ERP</span></div></div>
-      <div className="workspace-switch"><span className="avatar">BN</span><div><strong>Be Native team</strong><small>Shared workspace</small></div><ChevronDown size={14} className="muted" /></div>
-      <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{label}</span>{key === "inventory" && inventory.filter((item) => item.onHand < 5).length > 0 && <span className="nav-count">{inventory.filter((item) => item.onHand < 5).length}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>Tracker loaded</strong><span>{sourceNotes.inventoryRows} variants · {sourceNotes.ordersConfirmed} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
+      <div className="brand-lockup"><div className="brand-rule" /><div><span className="brand-name">{brandUpper}</span><span className="brand-sub">{brand.subtitle.toUpperCase()}</span></div></div>
+      <div className="workspace-switch"><span className="avatar">{brand.initials}</span><div><strong>{brand.name} team</strong><small>Shared workspace</small></div><ChevronDown size={14} className="muted" /></div>
+      <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{label}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{catalog.length ? "Catalog synced" : "No catalog yet"}</strong><span>{catalog.length} variants · {orders.length} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
     </aside>
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
-      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>Be Native</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {shopifySync.isPending ? "Syncing Shopify" : shopifyCount ? "Shopify synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">BN</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview {...overviewProps} onSync={() => openDrawer()} />}{activeModule === "inventory" && <Inventory inventory={inventory} />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{!["overview", "inventory", "orders", "expenses"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{!["overview", "inventory", "orders", "expenses"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
-    {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={syncShopify} />}
-    {modal && <EntryModal type={modal} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}
+    {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
+    {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}
   </div>;
 }
 
-function EntryModal({ type, onClose, onSave }: { type: "order" | "expense"; onClose: () => void; onSave: (entry: Order | Expense) => Promise<void> | void }) {
-  const [name, setName] = useState(""); const [amount, setAmount] = useState(""); const [category, setCategory] = useState(type === "expense" ? "Operating" : "COD"); const [error, setError] = useState("");
-  const submit = async () => { const numericAmount = Number(amount); if (!name.trim()) { setError(type === "order" ? "Add a customer name." : "Add a description."); return; } if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setError("Enter a positive amount."); return; } if (type === "order") await onSave({ id: `BN-${String(Date.now()).slice(-5)}`, customer: name.trim(), product: productNames[0], amount: numericAmount, status: "Confirmed", payment: category, created: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); else await onSave({ id: `EXP-${String(Date.now()).slice(-4)}`, category, description: name.trim(), amount: numericAmount, status: "Manual entry", date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); };
-  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">Workspace entry</div><h2>{type === "order" ? "New order" : "Add expense"}</h2></div><button aria-label="Close entry form" className="icon-button" onClick={onClose}><X size={18} /></button></div><label>{type === "order" ? "Customer name" : "Description"}<input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={type === "order" ? "e.g. Nour Hassan" : "e.g. packaging materials"} /></label><label>Amount (EGP)<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="0" /></label><label>{type === "order" ? "Payment method" : "Category"}<select value={category} onChange={(e) => setCategory(e.target.value)}>{type === "order" ? <><option>COD</option><option>PREPAID</option></> : <><option>Operating</option><option>Shipping</option><option>Marketing</option><option>Payroll</option><option>Other</option></>}</select></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" onClick={submit}><Check size={15} /> Save entry</button></div></div></div>;
+function EntryModal({ type, productOptions, onClose, onSave }: { type: "order" | "expense"; productOptions: string[]; onClose: () => void; onSave: (entry: Order | Expense) => Promise<void> | void }) {
+  const [name, setName] = useState(""); const [amount, setAmount] = useState(""); const [category, setCategory] = useState(type === "expense" ? "Operating" : "COD"); const [product, setProduct] = useState(productOptions[0] ?? ""); const [error, setError] = useState("");
+  const submit = async () => { const numericAmount = Number(amount); if (!name.trim()) { setError(type === "order" ? "Add a customer name." : "Add a description."); return; } if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setError("Enter a positive amount."); return; } if (type === "order") await onSave({ id: `${brand.initials}-${String(Date.now()).slice(-5)}`, customer: name.trim(), product, amount: numericAmount, status: "Confirmed", payment: category, created: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); else await onSave({ id: `EXP-${String(Date.now()).slice(-4)}`, category, description: name.trim(), amount: numericAmount, status: "Manual entry", date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); };
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">Workspace entry</div><h2>{type === "order" ? "New order" : "Add expense"}</h2></div><button aria-label="Close entry form" className="icon-button" onClick={onClose}><X size={18} /></button></div><label>{type === "order" ? "Customer name" : "Description"}<input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={type === "order" ? "e.g. Nour Hassan" : "e.g. packaging materials"} /></label><label>Amount ({brand.currency})<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="0" /></label>{type === "order" && productOptions.length > 0 && <label>Product<select value={product} onChange={(e) => setProduct(e.target.value)}>{productOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}<label>{type === "order" ? "Payment method" : "Category"}<select value={category} onChange={(e) => setCategory(e.target.value)}>{type === "order" ? <><option>COD</option><option>PREPAID</option></> : <><option>Operating</option><option>Shipping</option><option>Marketing</option><option>Payroll</option><option>Other</option></>}</select></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" onClick={submit}><Check size={15} /> Save entry</button></div></div></div>;
 }
-
