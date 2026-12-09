@@ -3,7 +3,7 @@ import { trpc } from "@/lib/trpc";
 import { StoreSync } from "@/components/StoreSync";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { brand, brandUpper, storeHost } from "@/brand";
-import { ago, formatToday, initLanguage, isRtl, t, useLanguage } from "@/lib/i18n";
+import { ago, currentLanguage, formatToday, initLanguage, isRtl, t, useLanguage } from "@/lib/i18n";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -89,6 +89,19 @@ function EmptyState({ title, body, action }: { title: string; body: string; acti
 // brackets. One language per label: show the Arabic, keep the stored value.
 const statusLabel = (status: string) => (status || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 const isOpenStatus = (status: string) => ["ما اتشحنش", "اتشحن جزئي"].includes(statusLabel(status));
+/** The status words are interface labels: Arabic is the source, English mode reads them in English. */
+const STATUS_EN: Record<string, string> = { "ما اتشحنش": "Not shipped", "اتشحن": "Shipped", "اتشحن جزئي": "Partly shipped", "ملغي": "Cancelled", "مرتجع": "Returned" };
+const statusText = (status: string) => {
+  const raw = statusLabel(status);
+  return currentLanguage() === "en" ? (STATUS_EN[raw] ?? raw) : raw;
+};
+/** dd/mm/yyyy in both languages, because that is the format his workbook uses. */
+const shortDate = (value?: string | null) => {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10).split("-").reverse().join("/");
+  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
 const timeAgo = (iso: string | Date | null | undefined) => {
   if (!iso) return t("never");
   const date = new Date(iso);
@@ -325,13 +338,13 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
           <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t("From date")} />
           <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label={t("To date")} />
           {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>{t("Reset range")}</button> : null}
-          <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'open' ? t("Open (not shipped)") : t(option)}</option>)}</select>
+          <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'All statuses' ? t("All statuses") : option === 'open' ? t("Open (not shipped)") : statusText(option)}</option>)}</select>
         </div>
       </div>
       <div className="table-footer"><span>{formatNumber(filtered.length)} {t("orders · items total")} {formatMoney(total)}</span><span>{from || to ? `${t("Range:")} ${from ? from.split("-").reverse().join("/") : t("the beginning")} ${t("to")} ${to ? to.split("-").reverse().join("/") : t("today (open end)")}` : t("Range: all dates")}</span></div>
       {filtered.length ? <>
-        <div className="table-scroll only-desktop"><table><thead><tr><th>{t("Order")}</th><th>{t("Customer")}</th><th>{t("Product")}</th><th>{t("Created")}</th><th>{t("Payment")}</th><th>{t("Amount")}</th><th>{t("Collected")}</th><th>{t("Batch")}</th><th>{t("Status")}</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></td></tr>)}</tbody></table></div>
-        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></span></span></button>)}</div>
+        <div className="table-scroll only-desktop"><table><thead><tr><th>{t("Order")}</th><th>{t("Customer")}</th><th>{t("Product")}</th><th>{t("Created")}</th><th>{t("Payment")}</th><th>{t("Amount")}</th><th>{t("Collected")}</th><th>{t("Batch")}</th><th>{t("Status")}</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{shortDate(order.orderDate ?? order.created)}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusText(order.status)}</Pill></td></tr>)}</tbody></table></div>
+        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {shortDate(order.orderDate ?? order.created)}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusText(order.status)}</Pill></span></span></button>)}</div>
       </> : <EmptyState title={t("No orders in this range")} body={t("Widen the dates, clear the search, or let the store sync bring the latest orders in.")} action={t("Add first order")} />}
     </article>
     <StoreSync compact />
@@ -349,7 +362,7 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
         <tr><th>{t("Closing date")}</th><td>{openOrder.closingDate ?? "—"}</td></tr>
         <tr><th>{t("Batch")}</th><td>{openOrder.batchNo ?? "—"}</td></tr>
         <tr><th>{t("Area")}</th><td>{openOrder.area ?? "—"}</td></tr>
-        <tr><th>{t("Status")}</th><td><Pill tone={tone(openOrder.status)}>{statusLabel(openOrder.status)}</Pill></td></tr>
+        <tr><th>{t("Status")}</th><td><Pill tone={tone(openOrder.status)}>{statusText(openOrder.status)}</Pill></td></tr>
         <tr><th>{t("Source")}</th><td>{openOrder.source ?? "manual"}</td></tr>
       </tbody></table>
       {openOrder.items && openOrder.items.length ? <div className="sheet-items">{openOrder.items.map((item) => <div className="sheet-item" key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="order-card-empty" />}<span>{item.title}{item.variantTitle ? ` · ${item.variantTitle}` : ""} × {item.quantity}</span></div>)}</div> : null}
