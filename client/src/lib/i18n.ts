@@ -301,7 +301,112 @@ export const ARABIC: Record<string, string> = {
   "Nothing recorded yet": "لسه مفيش حاجة مسجلة",
   "store not connected": "المتجر مش متصل",
   "entries": "بند",
-  "variants": "مقاس"
+  "variants": "مقاس",
+  "Single variant": "مقاس واحد",
+  "Showing": "باني أعرض",
+  "of": "من",
+  "Source:": "المصدر:",
+  "not connected": "مش متصل",
+  "Admin API · nothing pulled yet": "Admin API · لسه مفيش حاجة اتسحبت",
+  "HQ": "المقر",
+  "with stock": "فيه مخزون",
+  "store orders": "أوردر من المتجر",
+  "variants with prices and stock": "مقاس بأسعار ومخزون",
+  "nothing pulled yet": "لسه مفيش حاجة اتسحبت",
+  "Showing all": "كل",
+  "Stock synced for": "المخزون متزامن لـ",
+  "Connected, no stock pulled yet": "متصل، لسه مفيش مخزون اتسحب",
+  "Stock not synced": "المخزون مش متزامن",
+  "variant": "مقاس",
+  "variant rows from": "صف مقاس من",
+  "with prices and stock": "بأسعار ومخزون",
+  "the store": "المتجر",
+  "Active in the store": "متاح في المتجر",
+  "Add customer": "ضيف عميل",
+  "Add the batch number.": "اكتب رقم الباتش.",
+  "Admin API · no successful read yet": "Admin API · مفيش قراءة ناجحة لسه",
+  "All statuses": "كل الحالات",
+  "Average": "المتوسط",
+  "Backup failed.": "النسخة الاحتياطية فشلت.",
+  "Carrier settlements": "تحصيلات شركة الشحن",
+  "Checks the newest backup automatically": "بيفحص آخر نسخة أوتوماتيك",
+  "Closing 1–3.12": "كلوزنج 1–3.12",
+  "Confirmed": "مؤكد",
+  "Could not change the password.": "مش قادر أغيّر الباسورد.",
+  "Could not reach the assistant.": "مش قادر أوصل للمساعد.",
+  "Could not save the batch.": "مش قادر أحفظ الباتش.",
+  "Could not save the entry.": "مش قادر أحفظ القيد.",
+  "Create purchase order": "اعمل أمر شراء",
+  "Customer records": "بيانات العملاء",
+  "Enter a positive amount.": "اكتب مبلغ أكبر من صفر.",
+  "Enter settlement": "سجل تحصيل",
+  "Excel export": "ملف إكسيل",
+  "Faster is kept as a manual settlement path until a verified API or statement export is available.": "فاستر بيفضل تحصيل يدوي لحد ما يبقى فيه API موثوق أو تصدير كشف.",
+  "Full sync every 30 minutes": "مزامنة كاملة كل 30 دقيقة",
+  "His number, not derived from the closings": "رقمه هو، مش محسوب من الكلوزنج",
+  "Journal & chart of accounts": "اليومية ودليل الحسابات",
+  "Keep customer identity, phone, city, address, and order history together before the next dispatch.": "خلي اسم العميل وموبايله ومدينته وعنوانه وتاريخ أوردراته في مكان واحد قبل أي شحن.",
+  "No catalog rows yet. Sync the store to load products, variants, and prices.": "مفيش منتجات لسه. اعمل مزامنة للمتجر تحمّل المنتجات والمقاسات والأسعار.",
+  "No store connection recorded yet": "مفيش اتصال مسجل بالمتجر لسه",
+  "No sync has run yet": "مفيش مزامنة اشتغلت لسه",
+  "None yet": "مفيش لسه",
+  "Not checked yet": "لسه ما اتفحصش",
+  "Not syncing": "مش بيتزامن",
+  "Older copies are deleted automatically": "النسخ القديمة بتتمسح أوتوماتيك",
+  "Orders, prices and stock are read from Shopify. Batch, courier and collected figures are the team's own and are never overwritten by a sync.": "الأوردرات والأسعار والمخزون بتتقرا من شوبيفاي. أرقام الباتشات والشحن والتحصيل بتاعة الفريق، والمزامنة ما بتمسحهاش.",
+  "Outstanding": "المتبقي",
+  "Postgres": "Postgres",
+  "Products with stock": "منتجات عليها مخزون",
+  "Pulled from": "مسحوب من",
+  "Purchase orders, GRNs, landed cost, and weighted-average cost are ready to become the next persistent workflow.": "أوامر الشراء وإذون الاستلام وتكلفة الوصول ومتوسط التكلفة جاهزين يبقوا الشغل الثابت الجاي.",
+  "RTO & post-delivery": "المرتجعات وبعد التسليم",
+  "Range:": "المدة:",
+  "Range: all dates": "المدة: كل التواريخ",
+  "Record return": "سجل مرتجع",
+  "Shopify sync": "مزامنة شوبيفاي",
+  "Sizes and colors as listed": "المقاسات والألوان زي ما هي في المتجر",
+  "Store marks them unavailable": "المتجر بيقول مش متاح",
+  "Store orders in the app": "أوردرات المتجر في النظام",
+  "Store sync failed.": "مزامنة المتجر فشلت.",
+  "Suppliers & receiving": "الموردين والاستلام",
+  "Survives redeploys; the Render disk does not": "بتفضل بعد النشر؛ ديسك Render لأ",
+  "Sync failed": "المزامنة فشلت",
+  "Sync failed.": "المزامنة فشلت.",
+  "The double-entry model is captured in the ERP foundation. Start with source-linked journal entries once transactions are being recorded.": "القيد المزدوج موجود في أساس النظام. ابدأ بقسائم مربوطة بالمصدر أول ما تبدأ تسجل الحركات.",
+  "The first one runs on the next start": "أول نسخة بتشتغل مع أول تشغيل",
+  "The two new passwords do not match.": "الباسوردين الجداد مش زي بعض.",
+  "Track return disposition as restock or quarantine, reverse COGS, and keep refunds visible.": "تابع المرتجع يترجع للمخزون ولا يتحجر، وارجع التكلفة، وخلي المبالغ المرتجعة ظاهرة.",
+  "Use at least 8 characters.": "استخدم 8 حروف على الأقل.",
+  "View chart of accounts": "شوف دليل الحسابات",
+  "Where the numbers come from": "الأرقام جاية منين",
+  "closings": "كلوزنج",
+  "full sync": "مزامنة كاملة",
+  "just now": "دلوقتي",
+  "last": "آخر",
+  "live update": "تحديث لايف",
+  "never": "أبداً",
+  "no webhook has arrived yet": "مفيش ويب هوك وصل لسه",
+  "not registered yet": "لسه ما اتسجلش",
+  "orders": "أوردر",
+  "orders synced from the store": "أوردر متزامن من المتجر",
+  "orders · items total": "أوردر · إجمالي البنود",
+  "out of stock": "خلصوا",
+  "rows": "صف",
+  "tables": "جدول",
+  "the beginning": "البداية",
+  "to": "لحد",
+  "today (open end)": "النهاردة (مفتوح)",
+  "units": "قطعة",
+  "lines": "سطر",
+  "no product named": "مفيش منتج محدد",
+  "no webhook yet": "مفيش ويب هوك لسه",
+  "not registered": "لسه ما اتسجلش",
+  "e.g. sherry pyjama, size L, is it in stock?": "مثال: عايزة بيجامة شيري مقاس L، في متوفر؟",
+  "If something goes wrong": "لو حصلت مشكلة",
+  "Backups run every day and the last 30 are kept. A full copy also leaves the database every night to your email, so it stays with you even if something happens to the system.": "النسخ الاحتياطية بتتاخد كل يوم، وآخر 30 نسخة محفوظة. غير كده، نسخة كاملة بتتبعت كل ليلة على إيميلك، فبتفضل موجودة عندك حتى لو حصل أي حاجة للنظام.",
+  "If the system goes down: (1) download the latest copy from the button below, or take it from your email. (2) Load the file into a new database. (3) Run the app on it and check the order and stock counts match.": "لو النظام وقع: (1) نزّل آخر نسخة من الزرار تحت، أو هاتها من إيميلك. (2) ارفع الملف على قاعدة بيانات جديدة. (3) شغّل النظام عليها واتأكد إن عدد الأوردرات والمخزون زي ما هما.",
+  "Most important: Shopify still holds the orders, products and stock, so whatever happens to the app, the store's own data is not lost.": "والأهم: شوبيفاي لسه فيه الأوردرات والمنتجات والمخزون، فمهما حصل للنظام، بيانات المتجر نفسها مش هتضيع.",
+  "Open (not shipped)": "مفتوح (ما اتشحنش)",
 };
 
 let active: Language = "ar";
@@ -355,4 +460,27 @@ export function useLanguage(): [Language, (next: Language) => void] {
 /** True when the current direction is right-to-left. */
 export function isRtl(): boolean {
   return active === "ar";
+}
+
+/**
+ * The date line at the top of the screen, in the language on screen. Western
+ * digits in both languages, because the team reads numbers that way.
+ */
+export function formatToday(): string {
+  const locale = active === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  return new Date().toLocaleDateString(locale, {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/**
+ * "5 min ago" in the language on screen. Minutes under an hour, hours above it.
+ */
+export function ago(minutes: number): string {
+  if (minutes < 60) return active === "ar" ? `منذ ${minutes} دقيقة` : `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return active === "ar" ? `منذ ${hours} ساعة` : `${hours} h ago`;
 }
