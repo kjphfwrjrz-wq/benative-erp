@@ -404,14 +404,33 @@ export async function syncInventoryItemById(db: NodePgDatabase, inventoryItemId:
 
 /** Topics the app listens to. Orders and stock are the ones that move money. */
 export const WEBHOOK_TOPICS = [
+  // Orders and money.
   "ORDERS_CREATE",
   "ORDERS_UPDATED",
+  "ORDERS_EDITED",
   "ORDERS_CANCELLED",
   "ORDERS_PAID",
   "ORDERS_FULFILLED",
+  "ORDERS_PARTIALLY_FULFILLED",
+  "REFUNDS_CREATE",
+  // Catalog and stock.
   "PRODUCTS_CREATE",
   "PRODUCTS_UPDATE",
+  "PRODUCTS_DELETE",
   "INVENTORY_LEVELS_UPDATE",
+  // Customers and returns, so the mirror does not drift when the store edits
+  // something that never touches an order again.
+  "CUSTOMERS_CREATE",
+  "CUSTOMERS_UPDATE",
+  "CUSTOMERS_DELETE",
+  "RETURNS_REQUEST",
+  "RETURNS_APPROVE",
+  "RETURNS_DECLINE",
+  "RETURNS_CANCEL",
+  "RETURNS_CLOSE",
+  "RETURNS_REOPEN",
+  "RETURNS_PROCESS",
+  "RETURNS_UPDATE",
 ] as const;
 
 const LIST_WEBHOOKS_QUERY = `query {

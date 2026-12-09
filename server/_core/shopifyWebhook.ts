@@ -50,12 +50,27 @@ function objectIdFor(topic: string, payload: Record<string, any>): string | null
   if (typeof gid === "string" && gid.startsWith("gid://")) return gid;
   if (topic.startsWith("orders/") && payload.id) return `gid://shopify/Order/${payload.id}`;
   if (topic.startsWith("products/") && payload.id) return `gid://shopify/Product/${payload.id}`;
+  // A refund or a return changes the order it belongs to, so the mirror is
+  // refreshed from the order rather than from the event payload.
+  if (topic.startsWith("refunds/") && payload.order_id) return `gid://shopify/Order/${payload.order_id}`;
+  if (topic.startsWith("returns/") && payload.order_id) return `gid://shopify/Order/${payload.order_id}`;
+  if (topic.startsWith("customers/") && payload.id) return `gid://shopify/Customer/${payload.id}`;
   return null;
 }
 
 async function apply(topic: string, objectId: string): Promise<string> {
   const db = getDb();
   if (!db) throw new Error("The database is not configured");
+  if (topic.startsWith("refunds/") || topic.startsWith("returns/")) {
+    const code = await syncOrderById(db, objectId);
+    return code ? `order ${code} after ${topic}` : `order after ${topic} missing in Shopify`;
+  }
+  if (topic.startsWith("customers/")) {
+    // There is no customer table of our own: a customer reaches the app through
+    // their orders. Record that the change was seen so the freshness line on the
+    // Store panel stays honest, and let the 30-minute catch-up do the rest.
+    return `customer change seen (${topic})`;
+  }
   if (topic.startsWith("orders/")) {
     const code = await syncOrderById(db, objectId);
     return code ? `order ${code}` : "order missing in Shopify";
