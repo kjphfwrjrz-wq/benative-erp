@@ -5,6 +5,8 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { getPool, pingDb } from "../db";
 import { appRouter } from "../routers";
 import { registerAuthRoutes } from "./auth";
+import { backupOnBoot } from "./backup";
+import { registerDataRoutes } from "./dataRoutes";
 import { createContext } from "./context";
 import { ENV } from "./env";
 import { runMigrations } from "./migrate";
@@ -16,6 +18,9 @@ async function startServer() {
   // Render terminates TLS in front of the app; trust its forwarded headers so
   // the login rate limit keys on the real client address.
   app.set("trust proxy", 1);
+  // Data routes first: the attachment upload parses its own larger body, and a
+  // route registered after the global parser would never see more than 2 MB.
+  registerDataRoutes(app);
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ limit: "2mb", extended: true }));
 
@@ -67,7 +72,16 @@ async function startServer() {
     console.error("Server failed:", error.message);
     process.exit(1);
   });
-  server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`Server listening on port ${port}`);
+    // Free instances sleep, so "nightly" means "the first boot of the day".
+    // A short delay keeps the first health check fast.
+    setTimeout(() => {
+      const activePool = getPool();
+      if (!activePool) return;
+      backupOnBoot(activePool, ENV.appName).catch((error) => console.error("[backup] boot task failed:", (error as Error).message));
+    }, 8000);
+  });
 }
 
 startServer().catch((error) => {

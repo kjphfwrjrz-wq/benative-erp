@@ -26,11 +26,16 @@ import {
   X,
   Languages,
   LogOut,
+  Database,
+  Download,
+  FileSpreadsheet,
+  History,
+  ShieldCheck,
   MessageSquare,
   Send,
 } from "lucide-react";
 
-type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting";
+type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups";
 type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
 type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
@@ -46,6 +51,7 @@ const navItems: { key: ModuleKey; label: string; icon: typeof LayoutDashboard }[
   { key: "courier", label: "Courier", icon: Truck },
   { key: "expenses", label: "Expenses", icon: ReceiptText },
   { key: "accounting", label: "Accounting", icon: CreditCard },
+  { key: "backups", label: "Backups", icon: Database },
 ];
 
 
@@ -239,9 +245,59 @@ function ModulePlaceholder({ module, onAction }: { module: ModuleKey; onAction: 
     orders: { kicker: "", title: "Orders", body: "", action: "", icon: ClipboardList },
     inventory: { kicker: "", title: "Inventory", body: "", action: "", icon: Boxes },
     expenses: { kicker: "", title: "Expenses", body: "", action: "", icon: ReceiptText },
+    backups: { kicker: "", title: "Backups", body: "", action: "", icon: Database },
   };
   const item = content[module]; const Icon = item.icon;
   return <section className="placeholder-module"><div className="placeholder-mark"><Icon size={25} /></div><div className="eyebrow">{item.kicker}</div><h1>{item.title}</h1><p>{item.body}</p><button className="button button-primary" onClick={() => onAction(module)}><Plus size={16} /> {item.action}</button><div className="module-note"><CircleAlert size={15} /> This module is mapped to the supplied ERP model and will retain the same source-of-truth rules as Inventory.</div></section>;
+}
+
+function Backups() {
+  const utils = trpc.useUtils();
+  const statusQuery = trpc.backup.status.useQuery();
+  const runBackup = trpc.backup.run.useMutation();
+  const [error, setError] = useState("");
+  const latest = statusQuery.data?.latest ?? null;
+  const recent = statusQuery.data?.recent ?? [];
+  const size = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(value / 1024))} KB`;
+  const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const run = async () => {
+    setError("");
+    try {
+      await runBackup.mutateAsync();
+      await utils.backup.status.invalidate();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Backup failed.");
+    }
+  };
+  return <>
+    <section className="page-heading">
+      <div>
+        <div className="eyebrow">Data safety</div>
+        <h1>Backups</h1>
+        <p>A full copy of the database is taken once a day and the last 30 are kept. The Excel file is the readable copy you can keep anywhere.</p>
+      </div>
+      <button className="button button-primary" onClick={() => void run()} disabled={runBackup.isPending}><Database size={16} /> {runBackup.isPending ? "Backing up…" : "Back up now"}</button>
+    </section>
+    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Backup failed</strong><p>{error}</p></div></div>}
+    <section className="metric-grid">
+      <MetricCard label="Last backup" value={latest ? when(latest.createdAt) : "None yet"} detail={latest ? `${latest.tableCount} tables · ${formatNumber(latest.rowCount)} rows · ${size(latest.sizeBytes)}` : "The first one runs on the next start"} tone={latest ? "green" : "rust"} icon={Database} />
+      <MetricCard label="Restore test" value={latest?.restoreOk === true ? "Passed" : latest?.restoreOk === false ? "Failed" : "Pending"} detail={latest?.restoreNote ?? "Checks the newest backup automatically"} tone={latest?.restoreOk === true ? "green" : latest?.restoreOk === false ? "rust" : "default"} icon={ShieldCheck} />
+      <MetricCard label="Copies kept" value={`${recent.length} / ${statusQuery.data?.retention ?? 30}`} detail="Older copies are deleted automatically" icon={History} />
+      <MetricCard label="Stored in" value="Postgres" detail="Survives redeploys; the Render disk does not" icon={Database} />
+    </section>
+    <article className="panel">
+      <div className="eyebrow">Download</div>
+      <h2>Take a copy with you</h2>
+      <div className="hero-actions">
+        <a className="button button-secondary" href="/api/backup/latest" download><Download size={15} /> Latest database backup</a>
+        <a className="button button-secondary" href="/api/export.xlsx"><FileSpreadsheet size={15} /> Excel export (every table)</a>
+      </div>
+      <p className="muted">The backup is a gzipped SQL file that restores into any Postgres database. The Excel file opens in any spreadsheet app.</p>
+    </article>
+    <article className="panel table-panel">
+      {recent.length ? <div className="table-scroll"><table><thead><tr><th>#</th><th>Taken</th><th>Trigger</th><th>Size</th><th>Rows</th><th>Restore test</th></tr></thead><tbody>{recent.map((entry) => <tr key={entry.id}><td><strong>{entry.id}</strong></td><td>{when(entry.createdAt)}</td><td>{entry.kind}</td><td className="number">{size(entry.sizeBytes)}</td><td className="number">{formatNumber(entry.rowCount)}</td><td>{entry.restoreOk === true ? <Pill tone="positive">Passed</Pill> : entry.restoreOk === false ? <Pill tone="danger">Failed</Pill> : <Pill tone="pending">Pending</Pill>}</td></tr>)}</tbody></table></div> : <EmptyState title="No backups yet" body="Run one now, or wait for the daily copy." action="Back up now" />}
+    </article>
+  </>;
 }
 
 function Expenses({ expenses, openNewExpense }: { expenses: Expense[]; openNewExpense: () => void }) {
@@ -373,7 +429,7 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{!["overview", "messages", "inventory", "orders", "expenses"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "backups" && <Backups />}{!["overview", "messages", "inventory", "orders", "expenses", "backups"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
     {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}

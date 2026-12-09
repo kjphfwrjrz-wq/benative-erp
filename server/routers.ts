@@ -4,7 +4,8 @@ import { z } from "zod";
 import { expenses, orders, products } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { draftReply, readIntent, summariseThread } from "./_core/gemini";
-import { getDb } from "./db";
+import { latestBackup, recentBackups, runBackup } from "./_core/backup";
+import { getDb, getPool } from "./db";
 import { clearSessionCookie } from "./_core/auth";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
@@ -180,6 +181,24 @@ export const appRouter = router({
     summarise: protectedProcedure
       .input(z.object({ messages: z.array(z.string().trim().min(1).max(2000)).min(1).max(40) }))
       .mutation(async ({ input }) => ({ summary: await summariseThread({ messages: input.messages, shop: ENV.appName }) })),
+  }),
+  backup: router({
+    status: protectedProcedure.query(async () => {
+      const pool = getPool();
+      if (!pool) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The database is not configured." });
+      }
+      const latest = await latestBackup(pool);
+      const recent = await recentBackups(pool, 10);
+      return { latest, recent, retention: 30 };
+    }),
+    run: protectedProcedure.mutation(async () => {
+      const pool = getPool();
+      if (!pool) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The database is not configured." });
+      }
+      return runBackup(pool, "manual", ENV.appName);
+    }),
   }),
   catalog: router({
     list: protectedProcedure.query(async () => {
