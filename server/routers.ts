@@ -5,6 +5,7 @@ import { batches, courierClosings, courierReconciliation, courierTransfers, expe
 import { ENV } from "./_core/env";
 import { draftReply, readIntent, summariseThread } from "./_core/gemini";
 import { latestBackup, recentBackups, runBackup } from "./_core/backup";
+import { itemsForOrders, recordSync, syncShopify, syncStatus } from "./_core/shopify";
 import { getDb, getPool } from "./db";
 import { clearSessionCookie } from "./_core/auth";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -84,7 +85,9 @@ export const appRouter = router({
     list: protectedProcedure.query(async () => {
       const db = requireDb();
       const rows = await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(500);
+      const items = await itemsForOrders(db, rows.map((row) => row.id));
       return rows.map((row) => ({
+        items: items.get(row.id) ?? [],
         ...row,
         amount: Number(row.amount),
         shipping: row.shipping === null ? null : Number(row.shipping),
@@ -361,53 +364,20 @@ export const appRouter = router({
     }),
   }),
   shopify: router({
+    /** Full pull from the store. Idempotent: same Shopify id, same row. */
     sync: protectedProcedure.mutation(async () => {
       const db = requireDb();
-      const data = await fetchShopify();
-      const rows = (data.orders?.nodes ?? []).map((order: any) => ({
-        id: order.name as string,
-        customer: (order.customer?.displayName as string) || "Guest customer",
-        product:
-          order.lineItems?.nodes?.map((line: any) => `${line.title} × ${line.quantity}`).join(", ") || "Shopify order",
-        amount: Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
-        status: (order.displayFulfillmentStatus as string) || "Unfulfilled",
-        payment: (order.displayFinancialStatus as string) || "Unknown",
-        created: (order.createdAt as string | undefined)?.slice(0, 10) ?? displayDate(),
-        source: "shopify",
-      }));
-      for (const row of rows) {
-        await db
-          .insert(orders)
-          .values(row)
-          .onConflictDoUpdate({
-            target: orders.id,
-            set: {
-              customer: row.customer,
-              product: row.product,
-              amount: row.amount,
-              status: row.status,
-              payment: row.payment,
-              updatedAt: new Date(),
-            },
-          });
+      try {
+        const summary = await syncShopify(db);
+        return { ok: true, ...summary };
+      } catch (error) {
+        await recordSync(db, "shopify", "failed", (error as Error).message);
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: (error as Error).message });
       }
-      const inventory = (data.products?.nodes ?? []).flatMap((product: any) =>
-        (product.variants?.nodes ?? []).map((variant: any) => ({
-          code: variant.sku || variant.id,
-          item: product.title,
-          variant: variant.title,
-          onHand: Math.max(0, Number(variant.inventoryQuantity ?? 0)),
-          source: "Shopify",
-        })),
-      );
-      return {
-        connected: true,
-        store: data.shop?.myshopifyDomain ?? ENV.shopifyStore,
-        shopName: data.shop?.name ?? ENV.appName,
-        syncedAt: new Date().toISOString(),
-        imported: rows.length,
-        inventory,
-      };
+    }),
+    status: protectedProcedure.query(async () => {
+      const db = requireDb();
+      return syncStatus(db);
     }),
   }),
 });

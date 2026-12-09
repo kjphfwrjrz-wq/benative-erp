@@ -40,6 +40,11 @@ export const orders = pgTable(
     refundAmount: numeric("refund_amount", { precision: 12, scale: 2 }),
     /** Sheet total minus the store total for the same order, as the sheet states it. */
     shopifyDiff: numeric("shopify_diff", { precision: 12, scale: 2 }),
+    /** Shopify's own view of the order, refreshed on every sync. */
+    shopifyId: text("shopify_id"),
+    shopifyUpdatedAt: timestamp("shopify_updated_at", { withTimezone: true }),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    imageUrl: text("image_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -78,6 +83,11 @@ export const products = pgTable(
     productType: text("product_type"),
     imageUrl: text("image_url"),
     available: boolean("available").notNull().default(true),
+    /** Stock on hand, straight from the store; the report prints this number. */
+    inventoryQuantity: integer("inventory_quantity"),
+    shopifyProductId: text("shopify_product_id"),
+    shopifyVariantId: text("shopify_variant_id"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("products_handle_idx").on(table.handle), index("products_store_idx").on(table.storeDomain)],
@@ -131,6 +141,33 @@ export const courierReconciliation = pgTable("courier_reconciliation", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
+/** One line on a store order, with the image the team asked to see. */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    title: text("title").notNull(),
+    variantTitle: text("variant_title"),
+    sku: text("sku"),
+    quantity: integer("quantity").notNull().default(1),
+    price: numeric("price", { precision: 12, scale: 2 }).notNull().default("0"),
+    imageUrl: text("image_url"),
+    shopifyLineId: text("shopify_line_id"),
+  },
+  (table) => [index("order_items_order_idx").on(table.orderId)],
+);
+
+/** When each Shopify sync last ran and how it went, shown in the app. */
+export const syncState = pgTable("sync_state", {
+  key: text("key").primaryKey(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastStatus: text("last_status"),
+  note: text("note"),
+});
+
+export type OrderItemRow = typeof orderItems.$inferSelect;
+export type SyncStateRow = typeof syncState.$inferSelect;
 export type ProductRow = typeof products.$inferSelect;
 export type InsertProduct = typeof products.$inferInsert;
 export type OrderRow = typeof orders.$inferSelect;
