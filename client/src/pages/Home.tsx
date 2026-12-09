@@ -432,11 +432,15 @@ function Orders({ orders, focus, initialStatus }: { orders: Order[]; focus?: { t
       <p className="panel-footnote">{t("Read-only copy of the store. An order is changed in Shopify and lands here within seconds.")}</p>
       <div className="table-toolbar">
         <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search orders or customers")} /></div>
-        <div className="toolbar-actions">
-          <DateField value={from} onChange={setFrom} label={t("From date")} />
-          <DateField value={to} onChange={setTo} label={t("To date")} />
+        <div className="toolbar-actions" style={{ display: "grid", gap: 8, alignContent: "start" }}>
+          <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "nowrap" }}>
+            <DateField value={from} onChange={setFrom} label={t("From date")} />
+            <DateField value={to} onChange={setTo} label={t("To date")} />
+          </span>
+          <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "nowrap" }}>
           {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>{t("Reset range")}</button> : null}
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'All statuses' ? t("All statuses") : option === 'open' ? t("Open (not shipped)") : statusText(option)}</option>)}</select>
+          </span>
         </div>
       </div>
       <div className="table-footer"><span>{formatNumber(filtered.length)} {t("orders · items total")} {formatMoney(total)}</span><span>{from || to ? `${t("Range:")} ${from ? from.split("-").reverse().join("/") : t("the beginning")} ${t("to")} ${to ? to.split("-").reverse().join("/") : t("today (open end)")}` : t("Range: all dates")}</span></div>
