@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { StoreSync } from "@/components/StoreSync";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -156,9 +156,12 @@ function Overview({ catalog, orders, expenses, onSync, syncing }: { catalog: Cat
   </>;
 }
 
-function Inventory({ catalog, onSync, syncing }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean }) {
+function Inventory({ catalog, onSync, syncing, focus }: { catalog: CatalogItem[]; onSync: () => void; syncing: boolean; focus?: { type: string; id: string; label?: string } | null }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "sold-out">("all");
+  useEffect(() => {
+    if (focus?.type === "product") setQuery(focus.label ?? "");
+  }, [focus]);
   const filtered = catalog.filter((item) => {
     const matches = `${item.sku ?? ""} ${item.title} ${item.variantTitle ?? ""}`.toLowerCase().includes(query.toLowerCase());
     return matches && (filter === "all" || !item.available);
@@ -226,12 +229,20 @@ function Messages() {
   </>;
 }
 
-function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () => void }) {
+function Orders({ orders, openNewOrder, focus }: { orders: Order[]; openNewOrder: () => void; focus?: { type: string; id: string } | null }) {
   const [status, setStatus] = useState("All statuses");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("2026-11-01");
   const [to, setTo] = useState("");
   const [openOrder, setOpenOrder] = useState<Order | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    if (focus.type === "order") {
+      const match = orders.find((order) => order.id === focus.id);
+      if (match) setOpenOrder(match);
+    }
+    if (focus.type === "customer") setQuery(focus.id);
+  }, [focus, orders]);
   const dateOf = (order: Order) => (order.orderDate ?? "").slice(0, 10);
   const inRange = (order: Order) => {
     const date = dateOf(order);
@@ -249,17 +260,17 @@ function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () =>
       <div className="table-toolbar">
         <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div>
         <div className="toolbar-actions">
-          <input className="select-control" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
-          <input className="select-control" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
+          <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
+          <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
           <button className={from === "2026-11-01" && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom("2026-11-01"); setTo(""); }}>من 1/11</button>
           <button className={!from && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom(""); setTo(""); }}>All dates</button>
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', ...Array.from(new Set(orders.map((order) => order.status)))] as string[]).map((option) => <option key={option}>{option}</option>)}</select>
         </div>
       </div>
-      <div className="table-footer"><span>{formatNumber(filtered.length)} orders · total {formatMoney(total)}</span><span>{from || "start"} → {to || "today"}</span></div>
+      <div className="table-footer"><span>{formatNumber(filtered.length)} orders · total {formatMoney(total)}</span><span>{from ? from.split("-").reverse().join("/") : "start"} → {to ? to.split("-").reverse().join("/") : "today"}</span></div>
       {filtered.length ? <>
         <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{order.status}</Pill></td></tr>)}</tbody></table></div>
-        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{formatMoney(order.amount)}</b><Pill tone={tone(order.status)}>{order.status}</Pill></span></span></button>)}</div>
+        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{order.status}</Pill></span></span></button>)}</div>
       </> : <EmptyState title="No orders in this range" body="Widen the dates, clear the search, or let the store sync bring the latest orders in." action="Add first order" />}
     </article>
     <StoreSync compact />
@@ -542,6 +553,10 @@ function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: ()
 export default function Home() {
   const [activeModule, setActiveModule] = useState<ModuleKey>("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [term, setTerm] = useState("");
+  const [focus, setFocus] = useState<{ type: string; id: string; label?: string } | null>(null);
+  const searchResults = trpc.search.query.useQuery({ q: term }, { enabled: term.trim().length > 1 });
   const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync" | "password">("sync");
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState<"order" | "expense" | null>(null);
@@ -662,9 +677,22 @@ export default function Home() {
     </aside>
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
-      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
+      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : shopifyCount ? "Store synced" : "Manual mode"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
+    {searchOpen && <div className="search-backdrop" onClick={() => setSearchOpen(false)}><div className="search-panel" onClick={(event) => event.stopPropagation()}>
+      <div className="search-panel-head"><Search size={17} /><input autoFocus value={term} onChange={(event) => setTerm(event.target.value)} placeholder="ابحث: رقم أوردر، عميل، موبايل، منتج، SKU، بند مصاريف" /><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={18} /></button></div>
+      <div className="search-results">
+        {term.trim().length < 2 ? <p className="muted search-hint">اكتب حرفين على الأقل. البحث بيشتغل على الأوردرات والعملاء والمنتجات والمصاريف والباتشات.</p> : searchResults.isFetching ? <p className="muted search-hint">بيدور…</p> : (searchResults.data?.hits.length ?? 0) === 0 ? <p className="muted search-hint">مفيش نتايج لـ "{term}".</p> : searchResults.data?.hits.map((hit) => <button className="search-hit" key={`${hit.type}-${hit.id}`} onClick={() => {
+          setSearchOpen(false); setTerm("");
+          if (hit.type === "order") { setActiveModule("orders"); setFocus({ type: "order", id: hit.id }); }
+          else if (hit.type === "customer") { setActiveModule("orders"); setFocus({ type: "customer", id: hit.id }); }
+          else if (hit.type === "product") { setActiveModule("inventory"); setFocus({ type: "product", id: hit.id, label: hit.label }); }
+          else if (hit.type === "expense") setActiveModule("expenses");
+          else if (hit.type === "batch") setActiveModule("batches");
+        }}><span className="search-hit-type">{hit.type === "order" ? "أوردر" : hit.type === "product" ? "منتج" : hit.type === "customer" ? "عميل" : hit.type === "expense" ? "مصروف" : "باتش"}</span><span className="search-hit-body"><strong>{hit.label}</strong><small>{hit.sub}</small></span></button>)}
+      </div>
+    </div></div>}
     {drawerOpen && <AppDrawer context={drawerContext} onClose={() => setDrawerOpen(false)} onSync={() => void syncStore()} syncing={catalogSync.isPending} />}
     {modal && <EntryModal type={modal} productOptions={productOptions} onClose={() => setModal(null)} onSave={(entry) => void saveEntry(entry)} />}
   </div>;

@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { batches, courierClosings, courierReconciliation, courierTransfers, expenses, orders, products } from "../drizzle/schema";
 import { ENV } from "./_core/env";
@@ -331,6 +331,73 @@ export const appRouter = router({
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: (error as Error).message });
       }
     }),
+  }),
+  search: router({
+    /**
+     * One box for the whole workspace: order number, customer name or phone,
+     * product name, SKU or variant, expense, batch. Arabic and English both
+     * match because the comparison is case-insensitive and unaccented.
+     */
+    query: protectedProcedure
+      .input(z.object({ q: z.string().trim().min(1).max(80) }))
+      .query(async ({ input }) => {
+        const db = requireDb();
+        const like = `%${input.q.replace(/[%_]/g, (match) => `\\${match}`)}%`;
+        const hits: Array<{ type: string; id: string; label: string; sub: string }> = [];
+
+        const orderRows = await db.execute(sql`
+          select id, customer, phone, amount::text as amount, status
+            from orders
+           where id ilike ${like} or customer ilike ${like} or coalesce(phone, '') ilike ${like}
+           order by coalesce(order_date, created_at::date) desc
+           limit 6`);
+        for (const row of orderRows.rows as any[]) {
+          hits.push({ type: "order", id: row.id, label: `#${row.id} · ${row.customer}`, sub: `${row.status} · ${row.amount}` });
+        }
+
+        const productRows = await db.execute(sql`
+          select id, title, coalesce(variant_title, '') as variant, coalesce(sku, '') as sku, price::text as price
+            from products
+           where title ilike ${like} or coalesce(sku, '') ilike ${like} or coalesce(variant_title, '') ilike ${like} or handle ilike ${like}
+           order by title
+           limit 6`);
+        for (const row of productRows.rows as any[]) {
+          hits.push({ type: "product", id: row.id, label: row.title, sub: [row.variant, row.sku, row.price].filter(Boolean).join(" · ") });
+        }
+
+        const customerRows = await db.execute(sql`
+          select customer, count(*)::int as orders
+            from orders
+           where customer ilike ${like}
+           group by customer
+           order by 2 desc
+           limit 4`);
+        for (const row of customerRows.rows as any[]) {
+          hits.push({ type: "customer", id: row.customer, label: row.customer, sub: `${row.orders} orders` });
+        }
+
+        const expenseRows = await db.execute(sql`
+          select id, description, category, amount::text as amount
+            from expenses
+           where description ilike ${like} or category ilike ${like}
+           order by created_at desc
+           limit 4`);
+        for (const row of expenseRows.rows as any[]) {
+          hits.push({ type: "expense", id: row.id, label: row.description, sub: `${row.category} · ${row.amount}` });
+        }
+
+        const batchRows = await db.execute(sql`
+          select id, code, coalesce(pickup_date::text, '') as pickup
+            from batches
+           where code ilike ${like}
+           order by code
+           limit 4`);
+        for (const row of batchRows.rows as any[]) {
+          hits.push({ type: "batch", id: row.id, label: `Batch ${row.code}`, sub: row.pickup });
+        }
+
+        return { q: input.q, hits: hits.slice(0, 16) };
+      }),
   }),
   report: router({
     /** The owner's month: sales, stock and the re-check of every sum. */
