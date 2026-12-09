@@ -13,6 +13,7 @@ export const ENV = {
   get currency() { return (process.env.CURRENCY ?? "").trim() || "EGP"; },
   get geminiKey() { return (process.env.GEMINI_API_KEY ?? "").trim(); },
   get geminiModel() { return (process.env.GEMINI_MODEL ?? "").trim() || "gemini-3.5-flash-lite"; },
+  get shopifyWebhookSecret() { return (process.env.SHOPIFY_WEBHOOK_SECRET ?? "").trim(); },
   get shopifyStore() { return (process.env.SHOPIFY_STORE ?? "").trim() || "31b1d6-2.myshopify.com"; },
 };
 

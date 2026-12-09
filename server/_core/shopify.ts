@@ -70,34 +70,48 @@ type ShopifyProduct = {
   };
 };
 
+const ORDER_FIELDS = `
+  id name createdAt updatedAt cancelledAt
+  displayFinancialStatus displayFulfillmentStatus
+  currentTotalPriceSet { shopMoney { amount currencyCode } }
+  totalShippingPriceSet { shopMoney { amount currencyCode } }
+  customer { displayName phone }
+  shippingAddress { city province }
+  refunds { id createdAt }
+  lineItems(first: 50) {
+    nodes { id title variantTitle sku quantity originalUnitPriceSet { shopMoney { amount } } image { url } }
+  }`;
+
+const PRODUCT_FIELDS = `
+  id title handle productType
+  featuredImage { url }
+  variants(first: 100) {
+    nodes { id title sku price inventoryQuantity image { url } }
+  }`;
+
 const ORDERS_QUERY = `query Orders($cursor: String) {
   orders(first: 50, after: $cursor, sortKey: UPDATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
-    nodes {
-      id name createdAt updatedAt cancelledAt
-      displayFinancialStatus displayFulfillmentStatus
-      currentTotalPriceSet { shopMoney { amount currencyCode } }
-      totalShippingPriceSet { shopMoney { amount currencyCode } }
-      customer { displayName phone }
-      shippingAddress { city province }
-      refunds { id createdAt }
-      lineItems(first: 50) {
-        nodes { id title variantTitle sku quantity originalUnitPriceSet { shopMoney { amount } } image { url } }
-      }
-    }
+    nodes { ${ORDER_FIELDS} }
   }
 }`;
+
+const ORDER_BY_ID_QUERY = `query Order($id: ID!) { order(id: $id) { ${ORDER_FIELDS} } }`;
 
 const PRODUCTS_QUERY = `query Products($cursor: String) {
   products(first: 50, after: $cursor) {
     pageInfo { hasNextPage endCursor }
-    nodes {
-      id title handle productType
-      featuredImage { url }
-      variants(first: 100) {
-        nodes { id title sku price inventoryQuantity image { url } }
-      }
-    }
+    nodes { ${PRODUCT_FIELDS} }
+  }
+}`;
+
+const PRODUCT_BY_ID_QUERY = `query Product($id: ID!) { product(id: $id) { ${PRODUCT_FIELDS} } }`;
+
+const INVENTORY_ITEM_QUERY = `query InventoryItem($id: ID!) {
+  inventoryItem(id: $id) {
+    id
+    variant { id product { id } }
+    inventoryLevels(first: 20) { nodes { quantities(names: ["available"]) { quantity } } }
   }
 }`;
 
@@ -137,6 +151,117 @@ function displayDate(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Africa/Cairo" }).format(date);
 }
 
+/** Write one order and its lines. App-owned columns are never in the set list. */
+async function applyOrder(db: NodePgDatabase, order: ShopifyOrder): Promise<number> {
+  const code = orderCode(order.name);
+  if (!code) return 0;
+  const total = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+  const shipping = Number(order.totalShippingPriceSet?.shopMoney?.amount ?? 0);
+  const image = order.lineItems?.nodes.find((line) => line.image?.url)?.image?.url ?? null;
+  const firstItem = order.lineItems?.nodes[0];
+  const values = {
+    customer: order.customer?.displayName?.trim() || "Shopify customer",
+    product: firstItem?.title ?? null,
+    amount: total.toFixed(2),
+    status: statusOf(order),
+    payment: order.displayFinancialStatus === "PAID" ? "PREPAID" : "COD",
+    created: displayDate(order.createdAt),
+    source: "shopify",
+    phone: order.customer?.phone ?? null,
+    orderDate: order.createdAt.slice(0, 10),
+    area: order.shippingAddress?.city ?? null,
+    shipping: shipping.toFixed(2),
+    imageUrl: image,
+    shopifyId: order.id,
+    shopifyUpdatedAt: new Date(order.updatedAt),
+    lastSyncedAt: new Date(),
+  };
+  await db
+    .insert(orders)
+    .values({ id: code, ...values })
+    .onConflictDoUpdate({
+      target: orders.id,
+      // App-owned columns (batch, refund, collected, closing date) are absent
+      // on purpose: the sync must never overwrite what the team typed.
+      set: {
+        customer: values.customer,
+        product: values.product,
+        amount: values.amount,
+        status: values.status,
+        payment: values.payment,
+        created: values.created,
+        phone: values.phone,
+        orderDate: values.orderDate,
+        area: values.area,
+        shipping: values.shipping,
+        imageUrl: values.imageUrl,
+        shopifyId: values.shopifyId,
+        shopifyUpdatedAt: values.shopifyUpdatedAt,
+        lastSyncedAt: values.lastSyncedAt,
+        updatedAt: new Date(),
+      },
+    });
+
+  let lines = 0;
+  for (const line of order.lineItems?.nodes ?? []) {
+    const lineId = line.id.split("/").pop() ?? line.id;
+    await db
+      .insert(orderItems)
+      .values({
+        id: `${code}:${lineId}`,
+        orderId: code,
+        title: line.title,
+        variantTitle: line.variantTitle ?? null,
+        sku: line.sku ?? null,
+        quantity: line.quantity ?? 1,
+        price: Number(line.originalUnitPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
+        imageUrl: line.image?.url ?? null,
+        shopifyLineId: line.id,
+      })
+      .onConflictDoUpdate({
+        target: orderItems.id,
+        set: {
+          title: line.title,
+          variantTitle: line.variantTitle ?? null,
+          sku: line.sku ?? null,
+          quantity: line.quantity ?? 1,
+          price: Number(line.originalUnitPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
+          imageUrl: line.image?.url ?? null,
+        },
+      });
+    lines += 1;
+  }
+  return lines;
+}
+
+/** Write one product's variants, prices and stock. */
+async function applyProduct(db: NodePgDatabase, product: ShopifyProduct): Promise<number> {
+  let count = 0;
+  for (const variant of product.variants?.nodes ?? []) {
+    const variantId = variant.id.split("/").pop() ?? variant.id;
+    const id = `${product.handle}:${variantId}`;
+    const values = {
+      title: product.title,
+      variantTitle: variant.title === "Default Title" ? null : variant.title,
+      sku: variant.sku ?? null,
+      price: Number(variant.price ?? 0).toFixed(2),
+      productType: product.productType ?? null,
+      imageUrl: variant.image?.url ?? product.featuredImage?.url ?? null,
+      available: (variant.inventoryQuantity ?? 0) > 0,
+      inventoryQuantity: variant.inventoryQuantity ?? null,
+      shopifyProductId: product.id,
+      shopifyVariantId: variant.id,
+      lastSyncedAt: new Date(),
+    };
+    await db
+      .insert(products)
+      .values({ id, storeDomain: ENV.shopifyStore, handle: product.handle, ...values, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: products.id, set: { ...values, updatedAt: new Date() } });
+    count += 1;
+  }
+  return count;
+}
+
 export async function syncShopify(db: NodePgDatabase): Promise<SyncSummary> {
   if (!ENV.shopifyToken) throw new Error("SHOPIFY_ADMIN_API_TOKEN is not configured on the server");
 
@@ -148,84 +273,9 @@ export async function syncShopify(db: NodePgDatabase): Promise<SyncSummary> {
       orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ShopifyOrder[] };
     } = await graphql(ORDERS_QUERY, { cursor });
     for (const order of data.orders.nodes) {
-      const code = orderCode(order.name);
-      if (!code) continue;
-      const total = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
-      const shipping = Number(order.totalShippingPriceSet?.shopMoney?.amount ?? 0);
-      const image = order.lineItems?.nodes.find((line) => line.image?.url)?.image?.url ?? null;
-      const firstItem = order.lineItems?.nodes[0];
-      const values = {
-        customer: order.customer?.displayName?.trim() || "Shopify customer",
-        product: firstItem?.title ?? null,
-        amount: total.toFixed(2),
-        status: statusOf(order),
-        payment: order.displayFinancialStatus === "PAID" ? "PREPAID" : "COD",
-        created: displayDate(order.createdAt),
-        source: "shopify",
-        phone: order.customer?.phone ?? null,
-        orderDate: order.createdAt.slice(0, 10),
-        area: order.shippingAddress?.city ?? null,
-        shipping: shipping.toFixed(2),
-        imageUrl: image,
-        shopifyId: order.id,
-        shopifyUpdatedAt: new Date(order.updatedAt),
-        lastSyncedAt: new Date(),
-      };
-      await db
-        .insert(orders)
-        .values({ id: code, ...values })
-        .onConflictDoUpdate({
-          target: orders.id,
-          // App-owned columns (batch, refund, collected, closing date) are absent
-          // on purpose: the sync must never overwrite what the team typed.
-          set: {
-            customer: values.customer,
-            product: values.product,
-            amount: values.amount,
-            status: values.status,
-            payment: values.payment,
-            created: values.created,
-            phone: values.phone,
-            orderDate: values.orderDate,
-            area: values.area,
-            shipping: values.shipping,
-            imageUrl: values.imageUrl,
-            shopifyId: values.shopifyId,
-            shopifyUpdatedAt: values.shopifyUpdatedAt,
-            lastSyncedAt: values.lastSyncedAt,
-            updatedAt: new Date(),
-          },
-        });
-      orderCount += 1;
-
-      for (const line of order.lineItems?.nodes ?? []) {
-        const lineId = line.id.split("/").pop() ?? line.id;
-        await db
-          .insert(orderItems)
-          .values({
-            id: `${code}:${lineId}`,
-            orderId: code,
-            title: line.title,
-            variantTitle: line.variantTitle ?? null,
-            sku: line.sku ?? null,
-            quantity: line.quantity ?? 1,
-            price: Number(line.originalUnitPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
-            imageUrl: line.image?.url ?? null,
-            shopifyLineId: line.id,
-          })
-          .onConflictDoUpdate({
-            target: orderItems.id,
-            set: {
-              title: line.title,
-              variantTitle: line.variantTitle ?? null,
-              sku: line.sku ?? null,
-              quantity: line.quantity ?? 1,
-              price: Number(line.originalUnitPriceSet?.shopMoney?.amount ?? 0).toFixed(2),
-              imageUrl: line.image?.url ?? null,
-            },
-          });
-        itemCount += 1;
-      }
+      const lines = await applyOrder(db, order);
+      if (lines || orderCode(order.name)) orderCount += 1;
+      itemCount += lines;
     }
     if (!data.orders.pageInfo.hasNextPage) break;
     cursor = data.orders.pageInfo.endCursor;
@@ -239,48 +289,8 @@ export async function syncShopify(db: NodePgDatabase): Promise<SyncSummary> {
       products: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ShopifyProduct[] };
     } = await graphql(PRODUCTS_QUERY, { cursor });
     for (const product of data.products.nodes) {
-      for (const variant of product.variants?.nodes ?? []) {
-        const variantId = variant.id.split("/").pop() ?? variant.id;
-        const id = `${product.handle}:${variantId}`;
-        await db
-          .insert(products)
-          .values({
-            id,
-            storeDomain: ENV.shopifyStore,
-            handle: product.handle,
-            title: product.title,
-            variantTitle: variant.title === "Default Title" ? null : variant.title,
-            sku: variant.sku ?? null,
-            price: Number(variant.price ?? 0).toFixed(2),
-            productType: product.productType ?? null,
-            imageUrl: variant.image?.url ?? product.featuredImage?.url ?? null,
-            available: (variant.inventoryQuantity ?? 0) > 0,
-            inventoryQuantity: variant.inventoryQuantity ?? null,
-            shopifyProductId: product.id,
-            shopifyVariantId: variant.id,
-            lastSyncedAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: products.id,
-            set: {
-              title: product.title,
-              variantTitle: variant.title === "Default Title" ? null : variant.title,
-              sku: variant.sku ?? null,
-              price: Number(variant.price ?? 0).toFixed(2),
-              productType: product.productType ?? null,
-              imageUrl: variant.image?.url ?? product.featuredImage?.url ?? null,
-              available: (variant.inventoryQuantity ?? 0) > 0,
-              inventoryQuantity: variant.inventoryQuantity ?? null,
-              shopifyProductId: product.id,
-              shopifyVariantId: variant.id,
-              lastSyncedAt: new Date(),
-              updatedAt: new Date(),
-            },
-          });
-        variantCount += 1;
-      }
       productCount += 1;
+      variantCount += await applyProduct(db, product);
     }
     if (!data.products.pageInfo.hasNextPage) break;
     cursor = data.products.pageInfo.endCursor;
@@ -295,6 +305,134 @@ export async function syncShopify(db: NodePgDatabase): Promise<SyncSummary> {
   };
   await recordSync(db, "shopify", "ok", summary.note);
   return summary;
+}
+
+/** Refetch a single order from Shopify. Used by the webhook path. */
+export async function syncOrderById(db: NodePgDatabase, shopifyOrderId: string): Promise<string | null> {
+  const id = shopifyOrderId.startsWith("gid://") ? shopifyOrderId : `gid://shopify/Order/${shopifyOrderId}`;
+  const data = await graphql<{ order: ShopifyOrder | null }>(ORDER_BY_ID_QUERY, { id });
+  if (!data.order) return null;
+  await applyOrder(db, data.order);
+  return orderCode(data.order.name);
+}
+
+/** Refetch a single product (all its variants) from Shopify. */
+export async function syncProductById(db: NodePgDatabase, shopifyProductId: string): Promise<number> {
+  const id = shopifyProductId.startsWith("gid://") ? shopifyProductId : `gid://shopify/Product/${shopifyProductId}`;
+  const data = await graphql<{ product: ShopifyProduct | null }>(PRODUCT_BY_ID_QUERY, { id });
+  if (!data.product) return 0;
+  return applyProduct(db, data.product);
+}
+
+/**
+ * A stock change. Shopify only says which inventory item moved, so we read that
+ * item's variant and its available count, then update the matching variant row.
+ * If the variant is not in our table yet, the whole product is pulled instead.
+ */
+export async function syncInventoryItemById(db: NodePgDatabase, inventoryItemId: string): Promise<number> {
+  const id = inventoryItemId.startsWith("gid://") ? inventoryItemId : `gid://shopify/InventoryItem/${inventoryItemId}`;
+  const data = await graphql<{
+    inventoryItem: {
+      id: string;
+      variant: { id: string; product: { id: string } | null } | null;
+      inventoryLevels?: { nodes: Array<{ quantities: Array<{ quantity: number }> }> };
+    } | null;
+  }>(INVENTORY_ITEM_QUERY, { id });
+  const item = data.inventoryItem;
+  if (!item?.variant) return 0;
+  const available = (item.inventoryLevels?.nodes ?? []).reduce(
+    (sum, level) => sum + (level.quantities?.[0]?.quantity ?? 0),
+    0,
+  );
+  const updated = await db
+    .update(products)
+    .set({ inventoryQuantity: available, available: available > 0, lastSyncedAt: new Date(), updatedAt: new Date() })
+    .where(eq(products.shopifyVariantId, item.variant.id))
+    .returning({ id: products.id });
+  if (updated.length) return updated.length;
+  if (item.variant.product?.id) return syncProductById(db, item.variant.product.id);
+  return 0;
+}
+
+/** Topics the app listens to. Orders and stock are the ones that move money. */
+export const WEBHOOK_TOPICS = [
+  "ORDERS_CREATE",
+  "ORDERS_UPDATED",
+  "ORDERS_CANCELLED",
+  "ORDERS_PAID",
+  "ORDERS_FULFILLED",
+  "PRODUCTS_CREATE",
+  "PRODUCTS_UPDATE",
+  "INVENTORY_LEVELS_UPDATE",
+] as const;
+
+const LIST_WEBHOOKS_QUERY = `query {
+  webhookSubscriptions(first: 50) {
+    nodes { id topic endpoint { __typename ... on WebhookHttpEndpoint { callbackUrl } } }
+  }
+}`;
+
+const CREATE_WEBHOOK_MUTATION = `mutation Create($topic: WebhookSubscriptionTopic!, $url: URL!) {
+  webhookSubscriptionCreate(topic: $topic, webhookSubscription: { callbackUrl: $url, format: JSON }) {
+    webhookSubscription { id topic }
+    userErrors { field message }
+  }
+}`;
+
+/**
+ * Make sure Shopify pushes to us. Safe to run on every boot: an existing
+ * subscription for the same topic and URL is left alone.
+ */
+export async function ensureWebhookSubscriptions(
+  db: NodePgDatabase,
+  baseUrl: string,
+): Promise<{ created: string[]; existing: number; errors: string[] }> {
+  const callbackUrl = `${baseUrl.replace(/\/$/, "")}/api/shopify/webhook`;
+  const created: string[] = [];
+  const errors: string[] = [];
+  const list = await graphql<{
+    webhookSubscriptions: { nodes: Array<{ id: string; topic: string; endpoint: { callbackUrl?: string } | null }> };
+  }>(LIST_WEBHOOKS_QUERY, {});
+  const live = new Set(
+    list.webhookSubscriptions.nodes
+      .filter((node) => node.endpoint?.callbackUrl === callbackUrl)
+      .map((node) => node.topic),
+  );
+  for (const topic of WEBHOOK_TOPICS) {
+    if (live.has(topic)) continue;
+    const result = await graphql<{
+      webhookSubscriptionCreate: { webhookSubscription: { id: string } | null; userErrors: Array<{ message: string }> };
+    }>(CREATE_WEBHOOK_MUTATION, { topic, url: callbackUrl }).catch((error: Error) => {
+      errors.push(`${topic}: ${error.message}`);
+      return null;
+    });
+    const problems = result?.webhookSubscriptionCreate.userErrors ?? [];
+    if (problems.length) errors.push(`${topic}: ${problems.map((p) => p.message).join("; ")}`);
+    else if (result?.webhookSubscriptionCreate.webhookSubscription) created.push(topic);
+  }
+  const note = `${created.length} added, ${live.size} already live${errors.length ? `, ${errors.length} refused` : ""}`;
+  await recordSync(db, "shopify.webhooks", errors.length ? "partial" : "ok", errors.length ? `${note}: ${errors.join(" | ")}` : note);
+  return { created, existing: live.size, errors };
+}
+
+const IDENTITY_QUERY = `query {
+  shop { name myshopifyDomain currencyCode }
+  currentAppInstallation { accessScopes { handle } }
+}`;
+
+/**
+ * One real call that proves the token works and says which permissions Shopify
+ * actually granted (a token can be missing scopes the app asked for).
+ */
+export async function shopifyIdentity(db: NodePgDatabase): Promise<{ shop: string; name: string; currency: string; scopes: string[] }> {
+  const data = await graphql<{
+    shop: { name: string; myshopifyDomain: string; currencyCode: string };
+    currentAppInstallation: { accessScopes: Array<{ handle: string }> } | null;
+  }>(IDENTITY_QUERY, {});
+  const scopes = (data.currentAppInstallation?.accessScopes ?? []).map((scope) => scope.handle).sort();
+  const identity = { shop: data.shop.myshopifyDomain, name: data.shop.name, currency: data.shop.currencyCode, scopes };
+  await recordSync(db, "shopify.identity", "ok", `${identity.shop} · ${scopes.join(", ") || "no scopes reported"}`);
+  return identity;
 }
 
 export async function recordSync(db: NodePgDatabase, key: string, status: string, note: string): Promise<void> {

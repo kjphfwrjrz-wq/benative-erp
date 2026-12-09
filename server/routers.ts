@@ -310,57 +310,25 @@ export const appRouter = router({
       return rows.map((row) => ({ ...row, price: Number(row.price) }));
     }),
     /**
-     * Reads the store's public product feed, so the catalog works without an
-     * Admin API token. Stock quantities and orders still need the token.
+     * Pull the store. One code path with the scheduled sync, so the product
+     * list, prices and stock always come from the same place.
      */
     sync: protectedProcedure.mutation(async () => {
       const db = requireDb();
-      const raw = ENV.storeDomain || ENV.shopifyStore;
-      const base = (raw.startsWith("http") ? raw : `https://${raw}`).replace(/\/+$/, "");
-      const response = await fetch(`${base}/products.json?limit=250`, {
-        headers: { accept: "application/json", "user-agent": `${ENV.appName} ERP catalog sync` },
-      });
-      if (!response.ok) throw new Error(`The store catalog returned ${response.status}. Check STORE_DOMAIN.`);
-      const payload = (await response.json()) as { products?: any[] };
-      const storeDomain = base.replace(/^https?:\/\//, "");
-      const rows = (payload.products ?? []).flatMap((product: any) =>
-        (product.variants ?? []).map((variant: any) => ({
-          id: `${product.handle}:${variant.id}`,
-          storeDomain,
-          handle: String(product.handle ?? ""),
-          title: String(product.title ?? "Untitled"),
-          variantTitle: variant.title && variant.title !== "Default Title" ? String(variant.title) : null,
-          sku: variant.sku ? String(variant.sku) : null,
-          price: Number(variant.price ?? 0).toFixed(2),
-          productType: product.product_type ? String(product.product_type) : null,
-          imageUrl: product.images?.[0]?.src ? String(product.images[0].src) : null,
-          available: variant.available !== false,
-        })),
-      );
-      for (const row of rows) {
-        await db
-          .insert(products)
-          .values(row)
-          .onConflictDoUpdate({
-            target: products.id,
-            set: {
-              title: row.title,
-              variantTitle: row.variantTitle,
-              sku: row.sku,
-              price: row.price,
-              productType: row.productType,
-              imageUrl: row.imageUrl,
-              available: row.available,
-              updatedAt: new Date(),
-            },
-          });
+      try {
+        const summary = await syncShopify(db);
+        const rows = await db.select({ handle: products.handle }).from(products);
+        return {
+          store: ENV.storeDomain || ENV.shopifyStore,
+          products: new Set(rows.map((row) => row.handle)).size,
+          variants: rows.length,
+          syncedAt: new Date().toISOString(),
+          note: summary.note,
+        };
+      } catch (error) {
+        await recordSync(db, "shopify", "failed", (error as Error).message);
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: (error as Error).message });
       }
-      return {
-        store: storeDomain,
-        products: new Set(rows.map((row) => row.handle)).size,
-        variants: rows.length,
-        syncedAt: new Date().toISOString(),
-      };
     }),
   }),
   shopify: router({

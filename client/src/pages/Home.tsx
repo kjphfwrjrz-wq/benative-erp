@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { StoreSync } from "@/components/StoreSync";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { brand, brandUpper, storeHost } from "@/brand";
 import {
@@ -296,6 +297,7 @@ function Backups() {
       </div>
       <p className="muted">The backup is a gzipped SQL file that restores into any Postgres database. The Excel file opens in any spreadsheet app.</p>
     </article>
+    <StoreSync />
     <article className="panel table-panel">
       {recent.length ? <div className="table-scroll"><table><thead><tr><th>#</th><th>Taken</th><th>Trigger</th><th>Size</th><th>Rows</th><th>Restore test</th></tr></thead><tbody>{recent.map((entry) => <tr key={entry.id}><td><strong>{entry.id}</strong></td><td>{when(entry.createdAt)}</td><td>{entry.kind}</td><td className="number">{size(entry.sizeBytes)}</td><td className="number">{formatNumber(entry.rowCount)}</td><td>{entry.restoreOk === true ? <Pill tone="positive">Passed</Pill> : entry.restoreOk === false ? <Pill tone="danger">Failed</Pill> : <Pill tone="pending">Pending</Pill>}</td></tr>)}</tbody></table></div> : <EmptyState title="No backups yet" body="Run one now, or wait for the daily copy." action="Back up now" />}
     </article>
