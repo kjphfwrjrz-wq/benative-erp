@@ -161,8 +161,28 @@ async function passwordMatches(candidate: string): Promise<boolean> {
   // Only the database row counts. There is no quiet fallback: a workspace with
   // no password set refuses every sign-in rather than accepting a value the
   // team cannot see or change.
-  if (!cachedHash) return false;
-  return verifyPassword(candidate, cachedHash);
+  //
+  // The row is read on every attempt. The copy loaded at boot is used only when
+  // the database cannot be reached, because a cached hash meant a password
+  // changed anywhere except inside this running process was silently ignored
+  // until the next restart.
+  const pool = getPool();
+  let stored: string | null = cachedHash;
+  if (pool) {
+    try {
+      const { rows } = await pool.query<{ value: string }>("select value from app_settings where key = 'team_password_hash'");
+      stored = rows.length ? rows[0].value : null;
+      if (stored && stored !== cachedHash) {
+        cachedHash = stored;
+        refreshSigningKey();
+        console.log("[auth] team password hash changed in the database; sign-in now uses the new one");
+      }
+    } catch (error) {
+      console.error("[auth] could not read the password hash, using the copy loaded at boot:", (error as Error).message);
+    }
+  }
+  if (!stored) return false;
+  return verifyPassword(candidate, stored);
 }
 
 export function passwordSource(): "database" | "environment" {
