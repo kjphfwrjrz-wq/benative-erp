@@ -377,7 +377,50 @@ function Expenses({ expenses, openNewExpense }: { expenses: Expense[]; openNewEx
   return <><section className="page-heading"><div><div className="eyebrow">Operating costs</div><h1>Expenses</h1><p>Factory, operating, shipping, payroll, and other expenses flow into the ledger.</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>Expense</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">Manual entry</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="No expense entries yet" body="Add an entry to begin the source-linked ledger flow." action="Add expense" />}</article></>;
 }
 
-function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: () => void; onSync: () => void; syncing: boolean; context?: ModuleKey | "sync" }) {
+function ChangePassword({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setError("");
+    if (next.length < 8) { setError("Use at least 8 characters."); return; }
+    if (next !== confirm) { setError("The two new passwords do not match."); return; }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ current, next }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Could not change the password.");
+      setDone(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not change the password.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (done) {
+    return <div><div className="callout"><Check size={17} /><div><strong>Password changed</strong><p>Use the new password the next time you sign in. Anyone signed in on another device has been signed out.</p></div></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> Done</button></div>;
+  }
+  return <div>
+    <div className="callout"><ShieldCheck size={17} /><div><strong>Team password</strong><p>Everyone signs in with this one password. It is stored as a hash on the server, never as text.</p></div></div>
+    <label>Current password<input type="password" autoFocus value={current} onChange={(event) => setCurrent(event.target.value)} /></label>
+    <label>New password<input type="password" value={next} onChange={(event) => setNext(event.target.value)} placeholder="At least 8 characters" /></label>
+    <label>Repeat the new password<input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
+    {error && <div className="form-error">{error}</div>}
+    <div className="modal-actions">
+      <button className="button button-secondary" onClick={onClose}>Cancel</button>
+      <button className="button button-primary" onClick={() => void submit()} disabled={busy}><Check size={15} /> {busy ? "Saving…" : "Change password"}</button>
+    </div>
+  </div>;
+}
+
+function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: () => void; onSync: () => void; syncing: boolean; context?: ModuleKey | "sync" | "password" }) {
   const moduleCopy: Partial<Record<ModuleKey, { kicker: string; title: string; body: string; label: string }>> = {
     procurement: { kicker: "Procurement workflow", title: "Purchase order setup", body: "The operating model is ready for supplier, warehouse, expected shipping, line items, GRN receiving, and landed-cost allocation. Persistent entry will be enabled with the database workflow.", label: "Review procurement model" },
     customers: { kicker: "Customer workflow", title: "Customer records", body: "Customer identity, phone, city, address, order history, and delivery context belong here.", label: "Review customer model" },
@@ -385,14 +428,15 @@ function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: ()
     courier: { kicker: "Carrier workflow", title: "Courier settlement input", body: "The courier stays manual until the business provides a verified API or statement export. Settlement rows will reconcile collected COD, shipping deductions, RTO fees, and net payout.", label: "Acknowledge manual path" },
     accounting: { kicker: "Accounting workflow", title: "Source-linked journal", body: "The ERP model includes accounts, journal entries, and journal lines. The next persistent phase will post balanced entries from GRN, order, return, settlement, expense, and adjustment sources.", label: "Review accounting model" },
   };
-  const copy = context === "sync" ? null : moduleCopy[context];
-  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}><div className="drawer-header"><div><div className="eyebrow">{copy?.kicker ?? "Connection detail"}</div><h2>{copy?.title ?? "Store sync"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="drawer-body">{copy ? <><div className="callout"><CircleAlert size={17} /><div><strong>Mapped, not yet persistent</strong><p>{copy.body}</p></div></div><div className="detail-row"><span>Source status</span><strong>ERP model captured · manual workspace mode</strong></div><div className="detail-row"><span>Next step</span><strong>Connect this module to the managed database and role permissions.</strong></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> {copy.label}</button></> : <><div className="callout"><Check size={17} /><div><strong>Store connector</strong><p>Sync pulls the product list, variants, and prices from the storefront. Orders and stock quantities need the store's Admin API token, which is not connected for this workspace yet.</p></div></div><div className="detail-row"><span>Store</span><strong>{storeHost ? `${brandUpper} · ${storeHost}` : "Not connected"}</strong></div><div className="detail-row"><span>Catalog</span><strong>Public product feed · saved to Postgres</strong></div><div className="detail-row"><span>Orders</span><strong>Admin API token required</strong></div><button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync catalog"}</button></>}</div></aside></div>;
+  const isPassword = context === "password";
+  const copy = context === "sync" || isPassword ? null : moduleCopy[context];
+  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}><div className="drawer-header"><div><div className="eyebrow">{isPassword ? "Access" : copy?.kicker ?? "Connection detail"}</div><h2>{isPassword ? "Change password" : copy?.title ?? "Store sync"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="drawer-body">{isPassword ? <ChangePassword onClose={onClose} /> : copy ? <><div className="callout"><CircleAlert size={17} /><div><strong>Mapped, not yet persistent</strong><p>{copy.body}</p></div></div><div className="detail-row"><span>Source status</span><strong>ERP model captured · manual workspace mode</strong></div><div className="detail-row"><span>Next step</span><strong>Connect this module to the managed database and role permissions.</strong></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> {copy.label}</button></> : <><div className="callout"><Check size={17} /><div><strong>Store connector</strong><p>Sync pulls the product list, variants, and prices from the storefront. Orders and stock quantities need the store's Admin API token, which is not connected for this workspace yet.</p></div></div><div className="detail-row"><span>Store</span><strong>{storeHost ? `${brandUpper} · ${storeHost}` : "Not connected"}</strong></div><div className="detail-row"><span>Catalog</span><strong>Public product feed · saved to Postgres</strong></div><div className="detail-row"><span>Orders</span><strong>Admin API token required</strong></div><button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync catalog"}</button></>}</div></aside></div>;
 }
 
 export default function Home() {
   const [activeModule, setActiveModule] = useState<ModuleKey>("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync">("sync");
+  const [drawerContext, setDrawerContext] = useState<ModuleKey | "sync" | "password">("sync");
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState<"order" | "expense" | null>(null);
   const [language, setLanguage] = useState<"en" | "ar">(() => (localStorage.getItem("erp-language") as "en" | "ar") || "en");
@@ -460,7 +504,7 @@ export default function Home() {
   const loadError = ordersQuery.error ?? expensesQuery.error ?? catalogQuery.error ?? null;
   const activeLabel = navItems.find((item) => item.key === activeModule)?.label ?? "Overview";
   const go = (module: ModuleKey) => { setActiveModule(module); setMobileNav(false); };
-  const openDrawer = (context: ModuleKey | "sync" = "sync") => { setDrawerContext(context); setDrawerOpen(true); };
+  const openDrawer = (context: ModuleKey | "sync" | "password" = "sync") => { setDrawerContext(context); setDrawerOpen(true); };
   const syncStore = async () => {
     setActionError("");
     try {
@@ -506,7 +550,7 @@ export default function Home() {
       <div className="brand-lockup"><div className="brand-rule" /><div><span className="brand-name">{brandUpper}</span><span className="brand-sub">{brand.subtitle.toUpperCase()}</span></div></div>
       <div className="workspace-switch"><span className="avatar">{brand.initials}</span><div><strong>{brand.name} team</strong><small>Shared workspace</small></div><ChevronDown size={14} className="muted" /></div>
       <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{label}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{catalog.length ? "Catalog synced" : "No catalog yet"}</strong><span>{catalog.length} variants · {orders.length} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
+      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{catalog.length ? "Catalog synced" : "No catalog yet"}</strong><span>{catalog.length} variants · {orders.length} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => openDrawer("password")}><ShieldCheck size={17} /><span>Password</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
     </aside>
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">

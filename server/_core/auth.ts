@@ -3,6 +3,7 @@
 import crypto from "crypto";
 import type { Express, Request, Response } from "express";
 import { COOKIE_NAME } from "@shared/const";
+import { getPool } from "../db";
 import { ENV } from "./env";
 
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
@@ -31,8 +32,64 @@ function secret(): string {
   return ENV.sessionSecret || (ENV.isProduction ? "" : "dev-only-insecure-secret");
 }
 
+// The password the team signs in with lives in the database once someone
+// changes it, so the hash is cached here for the synchronous token check. The
+// cookie is signed with a key derived from that hash, which means changing the
+// password invalidates every session issued under the old one.
+let cachedHash: string | null = null;
+let cachedSigningKey: string | null = null;
+
+function deriveSigningKey(): string {
+  const base = secret();
+  return cachedHash ? crypto.createHmac("sha256", base).update(cachedHash).digest("base64url") : base;
+}
+
+function signingKey(): string {
+  if (!cachedSigningKey) cachedSigningKey = deriveSigningKey();
+  return cachedSigningKey;
+}
+
+function refreshSigningKey(): void {
+  cachedSigningKey = deriveSigningKey();
+}
+
+/** Loads the team password hash (if any) and prepares the signing key. */
+export async function initAuth(): Promise<void> {
+  const pool = getPool();
+  if (!pool) {
+    refreshSigningKey();
+    return;
+  }
+  await pool.query(
+    "create table if not exists app_settings (key text primary key, value text not null, updated_at timestamptz not null default now())",
+  );
+  const { rows } = await pool.query<{ value: string }>("select value from app_settings where key = 'team_password_hash'");
+  cachedHash = rows.length ? rows[0].value : null;
+  refreshSigningKey();
+  console.log(
+    cachedHash
+      ? "[auth] the team password is the one set inside the app"
+      : "[auth] the team password is APP_PASSWORD from the environment until someone changes it",
+  );
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [scheme, salt, expected] = stored.split(":");
+  if (scheme !== "scrypt" || !salt || !expected) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const saved = Buffer.from(expected, "hex");
+  if (saved.length !== derived.length) return false;
+  return crypto.timingSafeEqual(saved, derived);
+}
+
 function sign(value: string): string {
-  return crypto.createHmac("sha256", secret()).update(value).digest("base64url");
+  return crypto.createHmac("sha256", signingKey()).update(value).digest("base64url");
 }
 
 export function issueToken(): string {
@@ -85,13 +142,18 @@ export function clearSessionCookie(res: Response): void {
   res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: "lax", secure: ENV.isProduction, path: "/" });
 }
 
-function passwordMatches(candidate: string): boolean {
+async function passwordMatches(candidate: string): Promise<boolean> {
+  if (cachedHash) return verifyPassword(candidate, cachedHash);
   const expected = ENV.appPassword;
   if (!expected) return false;
   const a = Buffer.from(String(candidate));
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
+}
+
+export function passwordSource(): "database" | "environment" {
+  return cachedHash ? "database" : "environment";
 }
 
 function clientKey(req: Request): string {
@@ -118,7 +180,7 @@ function recordFailure(key: string): void {
 }
 
 export function registerAuthRoutes(app: Express): void {
-  app.post("/api/auth/login", (req, res) => {
+  app.post("/api/auth/login", async (req, res) => {
     const key = clientKey(req);
     if (tooManyAttempts(key)) {
       res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
@@ -130,7 +192,7 @@ export function registerAuthRoutes(app: Express): void {
     }
     const body = req.body as { password?: unknown } | undefined;
     const password = typeof body?.password === "string" ? body.password : "";
-    if (!passwordMatches(password)) {
+    if (!(await passwordMatches(password))) {
       recordFailure(key);
       res.status(401).json({ error: "Wrong password." });
       return;
@@ -138,6 +200,47 @@ export function registerAuthRoutes(app: Express): void {
     attempts.delete(key);
     setSessionCookie(res);
     res.json({ ok: true });
+  });
+
+  // Change the team password. Signed-in only, no email reset: if the password
+  // is lost, it is reset on the server by clearing the stored hash.
+  app.post("/api/auth/password", async (req, res) => {
+    if (!sessionFromRequest(req)) {
+      res.status(401).json({ error: "Sign in first." });
+      return;
+    }
+    const body = req.body as { current?: unknown; next?: unknown } | undefined;
+    const current = typeof body?.current === "string" ? body.current : "";
+    const next = typeof body?.next === "string" ? body.next : "";
+    if (!(await passwordMatches(current))) {
+      res.status(403).json({ error: "The current password is wrong." });
+      return;
+    }
+    if (next.trim().length < 8) {
+      res.status(400).json({ error: "Use at least 8 characters." });
+      return;
+    }
+    if (next === current) {
+      res.status(400).json({ error: "The new password has to be different." });
+      return;
+    }
+    const pool = getPool();
+    if (!pool) {
+      res.status(503).json({ error: "The database is not configured." });
+      return;
+    }
+    const hash = hashPassword(next);
+    await pool.query(
+      `insert into app_settings (key, value, updated_at) values ('team_password_hash', $1, now())
+       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+      [hash],
+    );
+    cachedHash = hash;
+    refreshSigningKey();
+    // A fresh cookie for this device; every other session is now invalid.
+    setSessionCookie(res);
+    console.log("[auth] team password changed from inside the app");
+    res.json({ ok: true, signedOutOtherDevices: true });
   });
 
   app.post("/api/auth/logout", (_req, res) => {

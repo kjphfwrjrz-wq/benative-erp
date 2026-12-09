@@ -4,7 +4,7 @@ import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { getPool, pingDb } from "../db";
 import { appRouter } from "../routers";
-import { registerAuthRoutes } from "./auth";
+import { initAuth, registerAuthRoutes } from "./auth";
 import { backupOnBoot } from "./backup";
 import { registerDataRoutes } from "./dataRoutes";
 import { createContext } from "./context";
@@ -64,6 +64,12 @@ async function startServer() {
       console.error("[migrate] failed:", error);
       process.exit(1);
     }
+  }
+
+  try {
+    await initAuth();
+  } catch (error) {
+    console.error("[auth] could not load the team password:", (error as Error).message);
   }
 
   const port = Number(process.env.PORT || "3000");
