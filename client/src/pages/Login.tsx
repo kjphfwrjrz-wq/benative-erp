@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { brand, brandUpper } from "@/brand";
+import { initLanguage, t } from "@/lib/i18n";
 
 export default function Login() {
+  initLanguage();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,20 +24,20 @@ export default function Login() {
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
-        setError(payload.error ?? "Login failed.");
+        setError(payload.error ?? t("Login failed."));
         return;
       }
       await utils.auth.me.invalidate();
       window.location.assign("/");
     } catch {
-      setError("Could not reach the server. Check the connection and try again.");
+      setError(t("Could not reach the server. Check the connection and try again."));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="login-screen">
+    <div className="login-screen" dir="rtl">
       <form className="login-card" onSubmit={submit}>
         <div className="brand-lockup">
           <div className="brand-rule" />
@@ -44,10 +46,10 @@ export default function Login() {
             <span className="brand-sub">{brand.subtitle.toUpperCase()}</span>
           </div>
         </div>
-        <h1>Team sign in</h1>
-        <p>One password for the whole team. Everyone signed in sees every order, expense, and message in the workspace.</p>
+        <h1>{t("Team sign in")}</h1>
+        <p>{t("One password for the whole team. Everyone signed in sees every order, expense, and message in the workspace.")}</p>
         <label>
-          Team password
+          {t("Team password")}
           <input
             type="password"
             autoFocus
@@ -61,10 +63,10 @@ export default function Login() {
         </label>
         {error && <div className="form-error">{error}</div>}
         <button className="button button-primary" type="submit" disabled={busy || !password}>
-          {busy ? "Checking…" : "Sign in"}
+          {busy ? t("Checking…") : t("Sign in")}
         </button>
         <div className="login-note">
-          This workspace keeps no record of who entered what. Change the password whenever someone leaves the team.
+          {t("This workspace keeps no record of who entered what. Change the password whenever someone leaves the team.")}
         </div>
       </form>
     </div>

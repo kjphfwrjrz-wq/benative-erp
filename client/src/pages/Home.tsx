@@ -3,6 +3,7 @@ import { trpc } from "@/lib/trpc";
 import { StoreSync } from "@/components/StoreSync";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { brand, brandUpper, storeHost } from "@/brand";
+import { initLanguage, t, useLanguage } from "@/lib/i18n";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -161,8 +162,8 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
     <section className="hero-row">
       <div>
         <div className="eyebrow">{today()} · {brand.name} HQ</div>
-        <h1>Today’s operating picture<span className="olive-dot">.</span></h1>
-        <p className="lede">A single view across the catalog, orders, fulfillment, and the ledger.</p>
+        <h1>{t("Today’s operating picture")}<span className="olive-dot">.</span></h1>
+        <p className="lede">{t("A single view across the catalog, orders, fulfillment, and the ledger.")}</p>
       </div>
       <div className="hero-actions">
         <button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync store"}</button>
@@ -171,27 +172,27 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
     </section>
 
     <section className="metric-grid">
-      <MetricCard label="Catalog products" value={formatNumber(products.length)} detail={`${catalog.length} variants · ${conn.connected ? conn.host : "store not connected"}`} tone="green" icon={Boxes} onClick={() => onTile("catalog")} />
-      <MetricCard label="Open orders" value={formatNumber(openOrders.length)} detail={openOrders.length ? formatMoney(openValue) : "Nothing waiting to ship"} icon={ClipboardList} onClick={() => onTile("open")} />
-      <MetricCard label="Sold out variants" value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} onClick={() => onTile("soldout")} />
-      <MetricCard label="Recorded expenses" value={expenses.length ? formatMoney(expenseValue) : "—"} detail={expenses.length ? `${expenses.length} entries` : "Nothing recorded yet"} icon={ReceiptText} onClick={() => onTile("expenses")} />
+      <MetricCard label={t("Catalog products")} value={formatNumber(products.length)} detail={`${catalog.length} ${t("variants")} · ${conn.connected ? conn.host : t("store not connected")}`} tone="green" icon={Boxes} onClick={() => onTile("catalog")} />
+      <MetricCard label={t("Open orders")} value={formatNumber(openOrders.length)} detail={openOrders.length ? formatMoney(openValue) : t("Nothing waiting to ship")} icon={ClipboardList} onClick={() => onTile("open")} />
+      <MetricCard label={t("Sold out variants")} value={formatNumber(soldOut)} detail={soldOut ? "Store shows them unavailable" : "Everything the store lists is available"} tone={soldOut ? "rust" : "green"} icon={CircleAlert} onClick={() => onTile("soldout")} />
+      <MetricCard label={t("Recorded expenses")} value={expenses.length ? formatMoney(expenseValue) : "—"} detail={expenses.length ? `${expenses.length} ${t("entries")}` : t("Nothing recorded yet")} icon={ReceiptText} onClick={() => onTile("expenses")} />
     </section>
 
     <section className="dashboard-grid">
       <article className="panel chart-panel">
-        <div className="panel-heading"><div><div className="eyebrow">Catalog</div><h2>Products and prices</h2></div><Pill tone="pending">Live from the store</Pill></div>
-        {products.length ? <div className="mini-list">{products.slice(0, 7).map((product) => <div className="mini-row" key={product.handle}><div><strong>{product.title}</strong><small>{product.items.length} variant{product.items.length === 1 ? "" : "s"}</small></div><span className="number">{priceRange(product.items)}</span></div>)}</div> : <EmptyState title="No catalog rows yet" body="Press Sync store to pull the product list, variants, and prices from the shop." />}
+        <div className="panel-heading"><div><div className="eyebrow">{t("Catalog")}</div><h2>{t("Products and prices")}</h2></div><Pill tone="pending">{t("Live from the store")}</Pill></div>
+        {products.length ? <div className="mini-list">{products.slice(0, 7).map((product) => <div className="mini-row" key={product.handle}><div><strong>{product.title}</strong><small>{product.items.length} variant{product.items.length === 1 ? "" : "s"}</small></div><span className="number">{priceRange(product.items)}</span></div>)}</div> : <EmptyState title={t("No catalog rows yet")} body={t("Press Sync store to pull the product list, variants, and prices from the shop.")} />}
         <div className="panel-footnote"><span className="legend-dot moss" /> {conn.connected ? `Pulled from ${conn.host} · ${conn.stockLine.toLowerCase()}` : "No store connection recorded yet"}</div>
       </article>
 
       <article className="panel sync-panel">
-        <div className="panel-heading"><div><div className="eyebrow">Connections</div><h2>Data health</h2></div><Settings2 size={18} className="muted" /></div>
+        <div className="panel-heading"><div><div className="eyebrow">{t("Connections")}</div><h2>{t("Data health")}</h2></div><Settings2 size={18} className="muted" /></div>
         <div className="sync-list">
-          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>Shopify catalog</strong><small>{conn.connected ? `Admin API · ${conn.variantCount} variants with prices and stock` : "Admin API · nothing pulled yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? "Synced" : "Not synced"}</Pill></div>
-          <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>Shopify orders</strong><small>{conn.connected ? `Admin API plus live webhooks · ${conn.lastWebhookAt ? "receiving updates" : "waiting for the first webhook"}` : "Admin API · no successful read yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? `${conn.orderCount} orders` : "Not synced"}</Pill></div>
-          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>Courier</strong><small>Recorded by the team, never overwritten by a sync</small></div><Pill tone="neutral">Team entry</Pill></div>
-          <div className="sync-row"><span className="source-mark shopify-mark">↻</span><div><strong>Mirror freshness</strong><small>{conn.connected ? `Full sync every 30 minutes · last ${conn.lastSyncLabel}` : "No sync has run yet"}</small></div><Pill tone={!conn.connected ? "pending" : conn.behind ? "warning" : "positive"}>{!conn.connected ? "Not syncing" : conn.behind ? "Behind" : "Live"}</Pill></div>
-          <p className="panel-footnote">Store data here is a read-only copy. Products, prices, stock and orders are changed in Shopify and arrive within seconds, with a full sync every 30 minutes as the safety net.</p>
+          <div className="sync-row"><span className="source-mark shopify-mark">S</span><div><strong>{t("Shopify catalog")}</strong><small>{conn.connected ? `Admin API · ${conn.variantCount} variants with prices and stock` : "Admin API · nothing pulled yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? "Synced" : "Not synced"}</Pill></div>
+          <div className="sync-row"><span className="source-mark tracker-mark">O</span><div><strong>{t("Shopify orders")}</strong><small>{conn.connected ? `Admin API plus live webhooks · ${conn.lastWebhookAt ? "receiving updates" : "waiting for the first webhook"}` : "Admin API · no successful read yet"}</small></div><Pill tone={conn.connected ? "positive" : "pending"}>{conn.connected ? `${conn.orderCount} orders` : "Not synced"}</Pill></div>
+          <div className="sync-row"><span className="source-mark courier-mark">F</span><div><strong>{t("Courier")}</strong><small>{t("Recorded by the team, never overwritten by a sync")}</small></div><Pill tone="neutral">{t("Team entry")}</Pill></div>
+          <div className="sync-row"><span className="source-mark shopify-mark">↻</span><div><strong>{t("Mirror freshness")}</strong><small>{conn.connected ? `Full sync every 30 minutes · last ${conn.lastSyncLabel}` : "No sync has run yet"}</small></div><Pill tone={!conn.connected ? "pending" : conn.behind ? "warning" : "positive"}>{!conn.connected ? "Not syncing" : conn.behind ? "Behind" : "Live"}</Pill></div>
+          <p className="panel-footnote">{t("Store data here is a read-only copy. Products, prices, stock and orders are changed in Shopify and arrive within seconds, with a full sync every 30 minutes as the safety net.")}</p>
         </div>
         <button className="button button-quiet full-width" onClick={onSync}>View connection details <ArrowUpRight size={14} /></button>
       </article>
@@ -199,12 +200,12 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
 
     <section className="dashboard-grid lower-grid">
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">Exceptions</div><h2>Needs attention</h2></div><Pill>{soldOut} variants</Pill></div>
-        {soldOut ? <div className="mini-list">{catalog.filter((item) => !item.available).slice(0, 5).map((item) => <div className="mini-row" key={item.id}><div><strong>{item.title}</strong><small>{item.variantTitle ?? "Single variant"}</small></div><span className="number rust-text">Sold out</span></div>)}</div> : <EmptyState title="No catalog exceptions" body="Every variant the store lists is available." />}
+        <div className="panel-heading"><div><div className="eyebrow">{t("Exceptions")}</div><h2>{t("Needs attention")}</h2></div><Pill>{soldOut} variants</Pill></div>
+        {soldOut ? <div className="mini-list">{catalog.filter((item) => !item.available).slice(0, 5).map((item) => <div className="mini-row" key={item.id}><div><strong>{item.title}</strong><small>{item.variantTitle ?? "Single variant"}</small></div><span className="number rust-text">{t("Sold out")}</span></div>)}</div> : <EmptyState title={t("No catalog exceptions")} body={t("Every variant the store lists is available.")} />}
       </article>
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">Recent activity</div><h2>Latest entries</h2></div><button className="text-button">View all <ArrowUpRight size={14} /></button></div>
-        {orders.length || expenses.length ? <div className="mini-list">{[...orders.map((order) => ({ label: order.id, detail: order.customer, amount: order.amount })), ...expenses.map((expense) => ({ label: expense.id, detail: expense.description, amount: expense.amount }))].slice(0, 5).map((entry) => <div className="mini-row" key={entry.label}><div><strong>{entry.label}</strong><small>{entry.detail}</small></div><span className="number">{formatMoney(entry.amount)}</span></div>)}</div> : <EmptyState title="Activity will appear here" body="Add an order or expense to start building the operational timeline." />}
+        <div className="panel-heading"><div><div className="eyebrow">{t("Recent activity")}</div><h2>{t("Latest entries")}</h2></div><button className="text-button">View all <ArrowUpRight size={14} /></button></div>
+        {orders.length || expenses.length ? <div className="mini-list">{[...orders.map((order) => ({ label: order.id, detail: order.customer, amount: order.amount })), ...expenses.map((expense) => ({ label: expense.id, detail: expense.description, amount: expense.amount }))].slice(0, 5).map((entry) => <div className="mini-row" key={entry.label}><div><strong>{entry.label}</strong><small>{entry.detail}</small></div><span className="number">{formatMoney(entry.amount)}</span></div>)}</div> : <EmptyState title={t("Activity will appear here")} body={t("Add an order or expense to start building the operational timeline.")} />}
       </article>
     </section>
   </>;
@@ -224,11 +225,11 @@ function Inventory({ catalog, onSync, syncing, focus, initialFilter }: { catalog
   const products = new Set(catalog.map((item) => item.handle)).size;
   const conn = useStoreConnection();
   return <>
-    <section className="page-heading"><div><div className="eyebrow">Catalog & stock</div><h1>Inventory</h1><p>{catalog.length ? `${catalog.length} variant rows from ${conn.connected ? conn.host : "the store"}. ${conn.stockLine}.` : "No catalog rows yet. Sync the store to load products, variants, and prices."}</p></div><button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync catalog"}</button></section>
-    <section className="metric-grid compact"><MetricCard label="Products" value={formatNumber(products)} detail="Active in the store" icon={Boxes} /><MetricCard label="Variants" value={formatNumber(catalog.length)} detail="Sizes and colors as listed" tone="green" icon={PackageCheck} /><MetricCard label="Sold out" value={formatNumber(catalog.filter((item) => !item.available).length)} detail="Store marks them unavailable" tone="rust" icon={CircleAlert} /></section>
+    <section className="page-heading"><div><div className="eyebrow">{t("Catalog & stock")}</div><h1>{t("Inventory")}</h1><p>{catalog.length ? `${catalog.length} variant rows from ${conn.connected ? conn.host : "the store"}. ${conn.stockLine}.` : "No catalog rows yet. Sync the store to load products, variants, and prices."}</p></div><button className="button button-secondary" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing store" : "Sync catalog"}</button></section>
+    <section className="metric-grid compact"><MetricCard label={t("Products")} value={formatNumber(products)} detail="Active in the store" icon={Boxes} /><MetricCard label={t("Variants")} value={formatNumber(catalog.length)} detail="Sizes and colors as listed" tone="green" icon={PackageCheck} /><MetricCard label={t("Sold out")} value={formatNumber(catalog.filter((item) => !item.available).length)} detail="Store marks them unavailable" tone="rust" icon={CircleAlert} /></section>
     <article className="panel table-panel">
-      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search SKU, product, or variant" /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>All variants</button><button className={`filter-button ${filter === "sold-out" ? "active" : ""}`} onClick={() => setFilter("sold-out")}>Sold out</button><button className={`filter-button ${filter === "in-stock" ? "active" : ""}`} onClick={() => setFilter("in-stock")}>In stock</button></div></div>
-      {filtered.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>SKU</th><th>Product</th><th>Variant</th><th>Type</th><th className="align-right">Price</th><th>Status</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><strong className="mono">{item.sku || "—"}</strong></td><td>{item.title}</td><td>{item.variantTitle ?? "Single variant"}</td><td className="muted">{item.handle}</td><td className="align-right number">{formatMoney(item.price)}</td><td>{item.available ? <Pill tone="positive">Available</Pill> : <Pill tone="danger">Sold out</Pill>}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{filtered.map((item) => <div className="data-card" key={item.id}><div className="data-card-head"><strong>{item.title}</strong><span>{formatMoney(item.price)}</span></div><div className="data-card-row"><span>Variant</span><b>{item.variantTitle ?? "Single variant"}</b></div><div className="data-card-row"><span>SKU</span><b className="mono">{item.sku || "—"}</b></div><div className="data-card-row"><span>Status</span><b>{item.available ? "In stock" : "Sold out"}</b></div></div>)}</div></> : <EmptyState title={catalog.length ? "No variants match" : "Catalog is empty"} body={catalog.length ? "Clear the search or the sold-out filter." : "Press Sync catalog to pull the product list from the store."} />}
+      <div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search SKU, product, or variant")} /></div><div className="toolbar-actions"><button className={`filter-button ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>{t("All variants")}</button><button className={`filter-button ${filter === "sold-out" ? "active" : ""}`} onClick={() => setFilter("sold-out")}>{t("Sold out")}</button><button className={`filter-button ${filter === "in-stock" ? "active" : ""}`} onClick={() => setFilter("in-stock")}>{t("In stock")}</button></div></div>
+      {filtered.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>{t("SKU")}</th><th>{t("Product")}</th><th>{t("Variant")}</th><th>{t("Type")}</th><th className="align-right">{t("Price")}</th><th>{t("Status")}</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><strong className="mono">{item.sku || "—"}</strong></td><td>{item.title}</td><td>{item.variantTitle ?? "Single variant"}</td><td className="muted">{item.handle}</td><td className="align-right number">{formatMoney(item.price)}</td><td>{item.available ? <Pill tone="positive">{t("Available")}</Pill> : <Pill tone="danger">{t("Sold out")}</Pill>}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{filtered.map((item) => <div className="data-card" key={item.id}><div className="data-card-head"><strong>{item.title}</strong><span>{formatMoney(item.price)}</span></div><div className="data-card-row"><span>{t("Variant")}</span><b>{item.variantTitle ?? "Single variant"}</b></div><div className="data-card-row"><span>{t("SKU")}</span><b className="mono">{item.sku || "—"}</b></div><div className="data-card-row"><span>{t("Status")}</span><b>{item.available ? "In stock" : "Sold out"}</b></div></div>)}</div></> : <EmptyState title={catalog.length ? "No variants match" : "Catalog is empty"} body={catalog.length ? "Clear the search or the sold-out filter." : "Press Sync catalog to pull the product list from the store."} />}
       <div className="table-footer">Showing {filtered.length} of {catalog.length} variants <span>Source: {conn.connected ? conn.host : "not connected"}</span></div>
     </article>
   </>;
@@ -265,10 +266,10 @@ function Messages() {
   };
 
   return <>
-    <section className="page-heading"><div><div className="eyebrow">Customer messages</div><h1>Messages</h1><p>Paste a customer message from WhatsApp. The assistant reads what they want and writes the reply in the shop's voice.</p></div></section>
+    <section className="page-heading"><div><div className="eyebrow">{t("Customer messages")}</div><h1>{t("Messages")}</h1><p>{t("Paste a customer message from WhatsApp. The assistant reads what they want and writes the reply in the shop's voice.")}</p></div></section>
     <div className="dashboard-grid">
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">Incoming</div><h2>Customer message</h2></div></div>
+        <div className="panel-heading"><div><div className="eyebrow">{t("Incoming")}</div><h2>{t("Customer message")}</h2></div></div>
         <textarea className="select-control" style={{ width: "100%", minHeight: 140, fontFamily: "inherit", padding: 12 }} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="e.g. عايزة بيجامة شيري مقاس L، في متوفر؟" />
         <div className="modal-actions" style={{ marginTop: 12 }}>
           <button className="button button-primary" onClick={() => void run()} disabled={busy || !message.trim()}><Send size={15} /> {busy ? "Reading..." : "Read and draft reply"}</button>
@@ -276,9 +277,9 @@ function Messages() {
         {error && <div className="form-error" style={{ marginTop: 12 }}>{error}</div>}
       </article>
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">Assistant</div><h2>Suggested reply</h2></div>{reply && <Pill tone="positive">Ready</Pill>}</div>
+        <div className="panel-heading"><div><div className="eyebrow">{t("Assistant")}</div><h2>{t("Suggested reply")}</h2></div>{reply && <Pill tone="positive">{t("Ready")}</Pill>}</div>
         {intent && <div className="mini-list"><div className="mini-row"><div><strong>{intent.intent}</strong><small>{intent.items.length ? intent.items.join(", ") : "no product named"}</small></div><span className="number">{intent.needsHuman ? "needs you" : "auto"}</span></div></div>}
-        {reply ? <><div className="callout"><Check size={17} /><div><strong>Reply draft</strong><p style={{ whiteSpace: "pre-wrap" }}>{reply}</p></div></div><button className="button button-secondary full-width" onClick={() => void copy()}><ClipboardList size={15} /> {copied ? "Copied" : "Copy reply"}</button></> : <EmptyState title="No draft yet" body="Paste a message and press Read and draft reply. Nothing is sent automatically." />}
+        {reply ? <><div className="callout"><Check size={17} /><div><strong>{t("Reply draft")}</strong><p style={{ whiteSpace: "pre-wrap" }}>{reply}</p></div></div><button className="button button-secondary full-width" onClick={() => void copy()}><ClipboardList size={15} /> {copied ? "Copied" : "Copy reply"}</button></> : <EmptyState title={t("No draft yet")} body={t("Paste a message and press Read and draft reply. Nothing is sent automatically.")} />}
         {intent?.why && <div className="panel-footnote">{intent.why}</div>}
       </article>
     </div>
@@ -315,41 +316,41 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
   const total = filtered.reduce((sum, order) => sum + Number(order.amount || 0), 0);
   const tone = (value: string) => (value === "Delivered" ? "positive" : value.includes("مرتجع") || value.includes("ملغي") ? "danger" : "warning");
   return <>
-    <section className="page-heading"><div><div className="eyebrow">Sales operations</div><h1>Orders</h1><p>Every order moves from confirmation to dispatch, delivery, or return.</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
+    <section className="page-heading"><div><div className="eyebrow">{t("Sales operations")}</div><h1>{t("Orders")}</h1><p>{t("Every order moves from confirmation to dispatch, delivery, or return.")}</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
     <article className="panel table-panel">
-      <p className="panel-footnote">Read-only copy of the store. An order is changed in Shopify and lands here within seconds.</p>
+      <p className="panel-footnote">{t("Read-only copy of the store. An order is changed in Shopify and lands here within seconds.")}</p>
       <div className="table-toolbar">
-        <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div>
+        <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search orders or customers")} /></div>
         <div className="toolbar-actions">
-          <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
-          <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
-          {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>Reset range</button> : null}
+          <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t("From date")} />
+          <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label={t("To date")} />
+          {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>{t("Reset range")}</button> : null}
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'open' ? 'Open (not shipped)' : option}</option>)}</select>
         </div>
       </div>
       <div className="table-footer"><span>{formatNumber(filtered.length)} orders · items total {formatMoney(total)}</span><span>{from || to ? `Range: ${from ? from.split("-").reverse().join("/") : "the beginning"} to ${to ? to.split("-").reverse().join("/") : "today (open end)"}` : "Range: all dates"}</span></div>
       {filtered.length ? <>
-        <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></td></tr>)}</tbody></table></div>
+        <div className="table-scroll only-desktop"><table><thead><tr><th>{t("Order")}</th><th>{t("Customer")}</th><th>{t("Product")}</th><th>{t("Created")}</th><th>{t("Payment")}</th><th>{t("Amount")}</th><th>{t("Collected")}</th><th>{t("Batch")}</th><th>{t("Status")}</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></td></tr>)}</tbody></table></div>
         <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{order.amount ? formatMoney(order.amount) : `${brand.currency} 0`}</b><Pill tone={tone(order.status)}>{statusLabel(order.status)}</Pill></span></span></button>)}</div>
-      </> : <EmptyState title="No orders in this range" body="Widen the dates, clear the search, or let the store sync bring the latest orders in." action="Add first order" />}
+      </> : <EmptyState title={t("No orders in this range")} body={t("Widen the dates, clear the search, or let the store sync bring the latest orders in.")} action={t("Add first order")} />}
     </article>
     <StoreSync compact />
     {openOrder && <div className="sheet-backdrop" onClick={() => setOpenOrder(null)}><div className="sheet-card" onClick={(event) => event.stopPropagation()}>
-      <div className="sheet-head"><div><div className="eyebrow">Order</div><h2>#{openOrder.id}</h2></div><button className="icon-button" onClick={() => setOpenOrder(null)} aria-label="Close"><X size={18} /></button></div>
+      <div className="sheet-head"><div><div className="eyebrow">{t("Order")}</div><h2>#{openOrder.id}</h2></div><button className="icon-button" onClick={() => setOpenOrder(null)} aria-label={t("Close")}><X size={18} /></button></div>
       {openOrder.imageUrl ? <img src={openOrder.imageUrl} alt="" className="sheet-image" /> : null}
       <table className="sheet-table"><tbody>
-        <tr><th>Customer</th><td>{openOrder.customer}</td></tr>
-        <tr><th>Phone</th><td>{openOrder.phone ?? "—"}</td></tr>
-        <tr><th>Product</th><td>{openOrder.product}</td></tr>
-        <tr><th>Order date</th><td>{openOrder.orderDate ?? openOrder.created}</td></tr>
-        <tr><th>Amount</th><td>{formatMoney(openOrder.amount)}</td></tr>
-        <tr><th>Shipping</th><td>{openOrder.shipping === null || openOrder.shipping === undefined ? "—" : formatMoney(openOrder.shipping)}</td></tr>
-        <tr><th>Collected</th><td>{openOrder.collected === null || openOrder.collected === undefined ? "—" : formatMoney(openOrder.collected)}</td></tr>
-        <tr><th>Closing date</th><td>{openOrder.closingDate ?? "—"}</td></tr>
-        <tr><th>Batch</th><td>{openOrder.batchNo ?? "—"}</td></tr>
-        <tr><th>Area</th><td>{openOrder.area ?? "—"}</td></tr>
-        <tr><th>Status</th><td><Pill tone={tone(openOrder.status)}>{statusLabel(openOrder.status)}</Pill></td></tr>
-        <tr><th>Source</th><td>{openOrder.source ?? "manual"}</td></tr>
+        <tr><th>{t("Customer")}</th><td>{openOrder.customer}</td></tr>
+        <tr><th>{t("Phone")}</th><td>{openOrder.phone ?? "—"}</td></tr>
+        <tr><th>{t("Product")}</th><td>{openOrder.product}</td></tr>
+        <tr><th>{t("Order date")}</th><td>{openOrder.orderDate ?? openOrder.created}</td></tr>
+        <tr><th>{t("Amount")}</th><td>{formatMoney(openOrder.amount)}</td></tr>
+        <tr><th>{t("Shipping")}</th><td>{openOrder.shipping === null || openOrder.shipping === undefined ? "—" : formatMoney(openOrder.shipping)}</td></tr>
+        <tr><th>{t("Collected")}</th><td>{openOrder.collected === null || openOrder.collected === undefined ? "—" : formatMoney(openOrder.collected)}</td></tr>
+        <tr><th>{t("Closing date")}</th><td>{openOrder.closingDate ?? "—"}</td></tr>
+        <tr><th>{t("Batch")}</th><td>{openOrder.batchNo ?? "—"}</td></tr>
+        <tr><th>{t("Area")}</th><td>{openOrder.area ?? "—"}</td></tr>
+        <tr><th>{t("Status")}</th><td><Pill tone={tone(openOrder.status)}>{statusLabel(openOrder.status)}</Pill></td></tr>
+        <tr><th>{t("Source")}</th><td>{openOrder.source ?? "manual"}</td></tr>
       </tbody></table>
       {openOrder.items && openOrder.items.length ? <div className="sheet-items">{openOrder.items.map((item) => <div className="sheet-item" key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="order-card-empty" />}<span>{item.title}{item.variantTitle ? ` · ${item.variantTitle}` : ""} × {item.quantity}</span></div>)}</div> : null}
     </div></div>}
@@ -365,45 +366,45 @@ function OwnerReportPage() {
   return <>
     <section className="page-heading">
       <div>
-        <div className="eyebrow">Owner view</div>
-        <h1>Owner report</h1>
-        <p>The month's sales and the stock on hand, read from this database. Every sum is computed twice and only printed when both agree.</p>
+        <div className="eyebrow">{t("Owner view")}</div>
+        <h1>{t("Owner report")}</h1>
+        <p>{t("The month's sales and the stock on hand, read from this database. Every sum is computed twice and only printed when both agree.")}</p>
       </div>
       <input className="select-control" type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
     </section>
-    {report.isLoading && <div className="panel"><div className="eyebrow">Building the report...</div></div>}
-    {report.error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Report failed</strong><p>{report.error.message}</p></div></div>}
+    {report.isLoading && <div className="panel"><div className="eyebrow">{t("Building the report...")}</div></div>}
+    {report.error && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Report failed")}</strong><p>{report.error.message}</p></div></div>}
     {data && <>
       <section className="metric-grid">
-        <MetricCard label="Orders" value={formatNumber(data.orders)} detail={data.monthLabel.en} icon={ClipboardList} />
-        <MetricCard label="Gross sales" value={money(data.gross)} detail={`Average ${money(data.averageOrder)}`} tone="green" icon={ReceiptText} />
-        <MetricCard label="Collected" value={money(data.collected)} detail={`Outstanding ${money(data.outstanding)}`} icon={CreditCard} />
-        <MetricCard label="Stock value" value={money(data.stock.value)} detail={`${formatNumber(data.stock.units)} units · ${data.stock.outOfStock} out of stock`} icon={Boxes} />
+        <MetricCard label={t("Orders")} value={formatNumber(data.orders)} detail={data.monthLabel.en} icon={ClipboardList} />
+        <MetricCard label={t("Gross sales")} value={money(data.gross)} detail={`Average ${money(data.averageOrder)}`} tone="green" icon={ReceiptText} />
+        <MetricCard label={t("Collected")} value={money(data.collected)} detail={`Outstanding ${money(data.outstanding)}`} icon={CreditCard} />
+        <MetricCard label={t("Stock value")} value={money(data.stock.value)} detail={`${formatNumber(data.stock.units)} units · ${data.stock.outOfStock} out of stock`} icon={Boxes} />
       </section>
       <article className="panel">
-        <div className="eyebrow">Verification</div>
-        <h2>Every sum re-checked</h2>
+        <div className="eyebrow">{t("Verification")}</div>
+        <h2>{t("Every sum re-checked")}</h2>
         <div className="table-scroll"><table><tbody>{checks.map((check) => <tr key={check.label.en}><th>{check.label.en}</th><td className="number">{formatNumber(check.first)} / {formatNumber(check.second)} <Pill tone={check.ok ? "positive" : "danger"}>{check.ok ? "Matches" : "Differs"}</Pill></td></tr>)}</tbody></table></div>
-        <p className="muted">Nothing is printed on this page until the two figures for it agree.</p>
+        <p className="muted">{t("Nothing is printed on this page until the two figures for it agree.")}</p>
       </article>
       <article className="panel">
-        <div className="eyebrow">Files</div>
-        <h2>Take it with you</h2>
+        <div className="eyebrow">{t("Files")}</div>
+        <h2>{t("Take it with you")}</h2>
         <div className="hero-actions">
           <a className="button button-secondary" href={`/api/report/owner.xlsx?month=${month}&lang=ar`} download><FileSpreadsheet size={15} /> Arabic Excel</a>
           <a className="button button-secondary" href={`/api/report/owner.xlsx?month=${month}&lang=en`} download><FileSpreadsheet size={15} /> English Excel</a>
           <a className="button button-secondary" href={`/api/report/owner.html?month=${month}&lang=ar`} target="_blank" rel="noreferrer"><FileText size={15} /> Print — عربي</a>
           <a className="button button-secondary" href={`/api/report/owner.html?month=${month}&lang=en`} target="_blank" rel="noreferrer"><FileText size={15} /> Print — English</a>
         </div>
-        <p className="muted">The print view is laid out for A4 and opens the print dialog on its own. Two pages at most.</p>
+        <p className="muted">{t("The print view is laid out for A4 and opens the print dialog on its own. Two pages at most.")}</p>
       </article>
       <article className="panel table-panel">
-        <div className="eyebrow">Top products this month</div>
-        {data.topProducts.length ? <div className="table-scroll"><table><thead><tr><th>Product</th><th>Orders</th><th>Sales</th></tr></thead><tbody>{data.topProducts.map((entry) => <tr key={entry.product}><td>{entry.product}</td><td className="number">{formatNumber(entry.orders)}</td><td className="number">{money(entry.amount)}</td></tr>)}</tbody></table></div> : <EmptyState title="No orders in this month" body="Pick another month, or let the store sync fill it." action="Sync store" />}
+        <div className="eyebrow">{t("Top products this month")}</div>
+        {data.topProducts.length ? <div className="table-scroll"><table><thead><tr><th>{t("Product")}</th><th>{t("Orders")}</th><th>{t("Sales")}</th></tr></thead><tbody>{data.topProducts.map((entry) => <tr key={entry.product}><td>{entry.product}</td><td className="number">{formatNumber(entry.orders)}</td><td className="number">{money(entry.amount)}</td></tr>)}</tbody></table></div> : <EmptyState title={t("No orders in this month")} body={t("Pick another month, or let the store sync fill it.")} action={t("Sync store")} />}
       </article>
       <article className="panel table-panel">
-        <div className="eyebrow">Stock on hand</div>
-        <div className="table-scroll"><table><thead><tr><th>Product</th><th>Variant</th><th>Qty</th><th>Price</th><th>Value</th></tr></thead><tbody>{data.stock.lines.map((entry) => <tr key={`${entry.title}-${entry.variant}`}><td>{entry.title}</td><td>{entry.variant || "—"}</td><td className="number">{formatNumber(entry.quantity)}</td><td className="number">{money(entry.price)}</td><td className="number">{money(entry.value)}</td></tr>)}</tbody></table></div>
+        <div className="eyebrow">{t("Stock on hand")}</div>
+        <div className="table-scroll"><table><thead><tr><th>{t("Product")}</th><th>{t("Variant")}</th><th>{t("Qty")}</th><th>{t("Price")}</th><th>{t("Value")}</th></tr></thead><tbody>{data.stock.lines.map((entry) => <tr key={`${entry.title}-${entry.variant}`}><td>{entry.title}</td><td>{entry.variant || "—"}</td><td className="number">{formatNumber(entry.quantity)}</td><td className="number">{money(entry.price)}</td><td className="number">{money(entry.value)}</td></tr>)}</tbody></table></div>
       </article>
     </>}
   </>;
@@ -451,21 +452,21 @@ function Backups() {
   return <>
     <section className="page-heading">
       <div>
-        <div className="eyebrow">Data safety</div>
-        <h1>Backups</h1>
-        <p>A full copy of the database is taken once a day and the last 30 are kept inside it. A second copy leaves the database every night and lands in the owner's email, so losing the database does not lose the business.</p>
+        <div className="eyebrow">{t("Data safety")}</div>
+        <h1>{t("Backups")}</h1>
+        <p>{t("A full copy of the database is taken once a day and the last 30 are kept inside it. A second copy leaves the database every night and lands in the owner's email, so losing the database does not lose the business.")}</p>
       </div>
       <button className="button button-primary" onClick={() => void run()} disabled={runBackup.isPending}><Database size={16} /> {runBackup.isPending ? "Backing up…" : "Back up now"}</button>
     </section>
-    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Backup failed</strong><p>{error}</p></div></div>}
+    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Backup failed")}</strong><p>{error}</p></div></div>}
     <article className="panel" style={{ marginBottom: 16 }}>
-      <div className="panel-heading"><div><div className="eyebrow">Outside the database</div><h2>{offsite ? "Copy delivered" : "Copy not sent yet"}</h2></div><Pill tone={offsite ? "positive" : "warning"}>{offsite ? "Delivered" : "Pending"}</Pill></div>
+      <div className="panel-heading"><div><div className="eyebrow">{t("Outside the database")}</div><h2>{offsite ? "Copy delivered" : "Copy not sent yet"}</h2></div><Pill tone={offsite ? "positive" : "warning"}>{offsite ? "Delivered" : "Pending"}</Pill></div>
       {offsite ? <div className="detail-list">
-        <div className="detail-row"><span>Sent to</span><strong>{offsite.recipient}</strong></div>
-        <div className="detail-row"><span>Landed</span><strong>{when(offsite.createdAt)}</strong></div>
-        <div className="detail-row"><span>Files</span><strong>{offsite.dumpFilename ?? "database dump"}{offsite.dumpBytes ? ` · ${size(offsite.dumpBytes)}` : ""} + {offsite.exportFilename ?? "Excel export"}{offsite.exportBytes ? ` · ${size(offsite.exportBytes)}` : ""}</strong></div>
-        <div className="detail-row"><span>Covered</span><strong>{offsite.tableCount ?? "—"} tables · {formatNumber(offsite.rowCount ?? 0)} rows</strong></div>
-      </div> : <p className="muted">The nightly copy leaves the database and lands in the owner's own email. Until the first one arrives, the only copy is the one inside this database.</p>}
+        <div className="detail-row"><span>{t("Sent to")}</span><strong>{offsite.recipient}</strong></div>
+        <div className="detail-row"><span>{t("Landed")}</span><strong>{when(offsite.createdAt)}</strong></div>
+        <div className="detail-row"><span>{t("Files")}</span><strong>{offsite.dumpFilename ?? "database dump"}{offsite.dumpBytes ? ` · ${size(offsite.dumpBytes)}` : ""} + {offsite.exportFilename ?? "Excel export"}{offsite.exportBytes ? ` · ${size(offsite.exportBytes)}` : ""}</strong></div>
+        <div className="detail-row"><span>{t("Covered")}</span><strong>{offsite.tableCount ?? "—"} tables · {formatNumber(offsite.rowCount ?? 0)} rows</strong></div>
+      </div> : <p className="muted">{t("The nightly copy leaves the database and lands in the owner's own email. Until the first one arrives, the only copy is the one inside this database.")}</p>}
       <div className="callout" dir="rtl" style={{ marginTop: 12, textAlign: "right" }}>
         <ShieldCheck size={17} />
         <div>
@@ -477,23 +478,23 @@ function Backups() {
       </div>
     </article>
     <section className="metric-grid">
-      <MetricCard label="Last backup" value={latest ? when(latest.createdAt) : "None yet"} detail={latest ? `${latest.tableCount} tables · ${formatNumber(latest.rowCount)} rows · ${size(latest.sizeBytes)}` : "The first one runs on the next start"} tone={latest ? "green" : "rust"} icon={Database} />
-      <MetricCard label="Restore test" value={latest?.restoreOk === true ? "Passed" : latest?.restoreOk === false ? "Failed" : "Pending"} detail={latest?.restoreNote ?? "Checks the newest backup automatically"} tone={latest?.restoreOk === true ? "green" : latest?.restoreOk === false ? "rust" : "default"} icon={ShieldCheck} />
-      <MetricCard label="Copies kept" value={`${recent.length} / ${statusQuery.data?.retention ?? 30}`} detail="Older copies are deleted automatically" icon={History} />
-      <MetricCard label="Stored in" value="Postgres" detail="Survives redeploys; the Render disk does not" icon={Database} />
+      <MetricCard label={t("Last backup")} value={latest ? when(latest.createdAt) : "None yet"} detail={latest ? `${latest.tableCount} tables · ${formatNumber(latest.rowCount)} rows · ${size(latest.sizeBytes)}` : "The first one runs on the next start"} tone={latest ? "green" : "rust"} icon={Database} />
+      <MetricCard label={t("Restore test")} value={latest?.restoreOk === true ? "Passed" : latest?.restoreOk === false ? "Failed" : "Pending"} detail={latest?.restoreNote ?? "Checks the newest backup automatically"} tone={latest?.restoreOk === true ? "green" : latest?.restoreOk === false ? "rust" : "default"} icon={ShieldCheck} />
+      <MetricCard label={t("Copies kept")} value={`${recent.length} / ${statusQuery.data?.retention ?? 30}`} detail="Older copies are deleted automatically" icon={History} />
+      <MetricCard label={t("Stored in")} value="Postgres" detail="Survives redeploys; the Render disk does not" icon={Database} />
     </section>
     <article className="panel">
-      <div className="eyebrow">Download</div>
-      <h2>Take a copy with you</h2>
+      <div className="eyebrow">{t("Download")}</div>
+      <h2>{t("Take a copy with you")}</h2>
       <div className="hero-actions">
         <a className="button button-secondary" href="/api/backup/latest" download><Download size={15} /> Latest database backup</a>
         <a className="button button-secondary" href="/api/export.xlsx"><FileSpreadsheet size={15} /> Excel export (every table)</a>
       </div>
-      <p className="muted">The backup is a gzipped SQL file that restores into any Postgres database. The Excel file opens in any spreadsheet app.</p>
+      <p className="muted">{t("The backup is a gzipped SQL file that restores into any Postgres database. The Excel file opens in any spreadsheet app.")}</p>
     </article>
     <StoreSync />
     <article className="panel table-panel">
-      {recent.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>#</th><th>Taken</th><th>Trigger</th><th>Size</th><th>Rows</th><th>Restore test</th></tr></thead><tbody>{recent.map((entry) => <tr key={entry.id}><td><strong>{entry.id}</strong></td><td>{when(entry.createdAt)}</td><td>{entry.kind}</td><td className="number">{size(entry.sizeBytes)}</td><td className="number">{formatNumber(entry.rowCount)}</td><td>{entry.restoreOk === true ? <Pill tone="positive">Passed</Pill> : entry.restoreOk === false ? <Pill tone="danger">Failed</Pill> : <Pill tone="pending">Pending</Pill>}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{recent.map((entry) => <div className="data-card" key={entry.id}><div className="data-card-head"><strong>#{entry.id}</strong><span>{when(entry.createdAt)}</span></div><div className="data-card-row"><span>Trigger</span><b>{entry.kind}</b></div><div className="data-card-row"><span>Size</span><b>{size(entry.sizeBytes)}</b></div><div className="data-card-row"><span>Rows</span><b>{formatNumber(entry.rowCount)}</b></div><div className="data-card-row"><span>Restore test</span><b>{entry.restoreOk === true ? "Passed" : entry.restoreOk === false ? "Failed" : "Pending"}</b></div></div>)}</div></> : <EmptyState title="No backups yet" body="Run one now, or wait for the daily copy." action="Back up now" />}
+      {recent.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>#</th><th>{t("Taken")}</th><th>{t("Trigger")}</th><th>{t("Size")}</th><th>{t("Rows")}</th><th>{t("Restore test")}</th></tr></thead><tbody>{recent.map((entry) => <tr key={entry.id}><td><strong>{entry.id}</strong></td><td>{when(entry.createdAt)}</td><td>{entry.kind}</td><td className="number">{size(entry.sizeBytes)}</td><td className="number">{formatNumber(entry.rowCount)}</td><td>{entry.restoreOk === true ? <Pill tone="positive">{t("Passed")}</Pill> : entry.restoreOk === false ? <Pill tone="danger">{t("Failed")}</Pill> : <Pill tone="pending">{t("Pending")}</Pill>}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{recent.map((entry) => <div className="data-card" key={entry.id}><div className="data-card-head"><strong>#{entry.id}</strong><span>{when(entry.createdAt)}</span></div><div className="data-card-row"><span>{t("Trigger")}</span><b>{entry.kind}</b></div><div className="data-card-row"><span>{t("Size")}</span><b>{size(entry.sizeBytes)}</b></div><div className="data-card-row"><span>{t("Rows")}</span><b>{formatNumber(entry.rowCount)}</b></div><div className="data-card-row"><span>{t("Restore test")}</span><b>{entry.restoreOk === true ? "Passed" : entry.restoreOk === false ? "Failed" : "Pending"}</b></div></div>)}</div></> : <EmptyState title={t("No backups yet")} body={t("Run one now, or wait for the daily copy.")} action={t("Back up now")} />}
     </article>
   </>;
 }
@@ -519,21 +520,21 @@ function Batches() {
   };
   return <>
     <section className="page-heading">
-      <div><div className="eyebrow">Courier pickups</div><h1>Batches</h1><p>A batch is one pickup: one number and one pickup date for every order in it. The closing sheets never carried batch numbers, so this list starts empty and the numbers are written here.</p></div>
+      <div><div className="eyebrow">{t("Courier pickups")}</div><h1>{t("Batches")}</h1><p>{t("A batch is one pickup: one number and one pickup date for every order in it. The closing sheets never carried batch numbers, so this list starts empty and the numbers are written here.")}</p></div>
     </section>
-    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>Batch not saved</strong><p>{error}</p></div></div>}
+    {error && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Batch not saved")}</strong><p>{error}</p></div></div>}
     <article className="panel">
-      <div className="eyebrow">New pickup</div>
-      <h2>Record a batch</h2>
+      <div className="eyebrow">{t("New pickup")}</div>
+      <h2>{t("Record a batch")}</h2>
       <div className="hero-actions">
-        <label>Batch number<input value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. 14" /></label>
-        <label>Pickup date<input type="date" value={pickup} onChange={(event) => setPickup(event.target.value)} /></label>
+        <label>{t("Batch number")}<input value={code} onChange={(event) => setCode(event.target.value)} placeholder={t("e.g. 14")} /></label>
+        <label>{t("Pickup date")}<input type="date" value={pickup} onChange={(event) => setPickup(event.target.value)} /></label>
         <button className="button button-primary" onClick={() => void save()} disabled={createBatch.isPending}><Plus size={16} /> {createBatch.isPending ? "Saving…" : "Save batch"}</button>
       </div>
-      <p className="muted">Orders you put in a batch inherit its pickup date, and the age of a batch is counted from that date, not from the order date.</p>
+      <p className="muted">{t("Orders you put in a batch inherit its pickup date, and the age of a batch is counted from that date, not from the order date.")}</p>
     </article>
     <article className="panel table-panel">
-      {rows.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>Batch</th><th>Pickup date</th><th>Orders</th><th>Value</th><th>Note</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.pickupDate ?? "—"}</td><td className="number">{row.orderCount}</td><td className="number">{formatMoney(row.orderValue)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{rows.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.code}</strong><span>{row.pickupDate ?? "—"}</span></div><div className="data-card-row"><span>Orders</span><b>{row.orderCount}</b></div><div className="data-card-row"><span>Value</span><b>{formatMoney(row.orderValue)}</b></div>{row.note ? <div className="data-card-note">{row.note}</div> : null}</div>)}</div></> : <EmptyState title="No batches yet" body="Add the first pickup number and date above; orders assigned to it will show here." />}
+      {rows.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>{t("Batch")}</th><th>{t("Pickup date")}</th><th>{t("Orders")}</th><th>{t("Value")}</th><th>{t("Note")}</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.pickupDate ?? "—"}</td><td className="number">{row.orderCount}</td><td className="number">{formatMoney(row.orderValue)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{rows.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.code}</strong><span>{row.pickupDate ?? "—"}</span></div><div className="data-card-row"><span>{t("Orders")}</span><b>{row.orderCount}</b></div><div className="data-card-row"><span>{t("Value")}</span><b>{formatMoney(row.orderValue)}</b></div>{row.note ? <div className="data-card-note">{row.note}</div> : null}</div>)}</div></> : <EmptyState title={t("No batches yet")} body={t("Add the first pickup number and date above; orders assigned to it will show here.")} />}
     </article>
   </>;
 }
@@ -546,31 +547,31 @@ function Courier() {
   const money = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${brand.currency} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)}`);
   return <>
     <section className="page-heading">
-      <div><div className="eyebrow">Faster settlement</div><h1>Courier account</h1><p>Every closing: what was collected, what shipping took, and what the courier has actually transferred back.</p></div>
+      <div><div className="eyebrow">{t("Faster settlement")}</div><h1>{t("Courier account")}</h1><p>{t("Every closing: what was collected, what shipping took, and what the courier has actually transferred back.")}</p></div>
     </section>
     <section className="metric-grid">
-      <MetricCard label="Collected in November" value={money(totals?.collectedNovember)} detail={`${novCount} closings`} tone="green" icon={Truck} />
-      <MetricCard label="Collected in December" value={money(totals?.collectedDecember)} detail="Closing 1–3.12" icon={Truck} />
-      <MetricCard label="Receipts received" value={money(totals?.transfers)} detail={`${data?.transfers.length ?? 0} InstaPay receipts`} icon={ReceiptText} />
-      <MetricCard label="Courier says he owes" value={money(totals?.statedBalance)} detail="His number, not derived from the closings" tone="rust" icon={CircleAlert} />
+      <MetricCard label={t("Collected in November")} value={money(totals?.collectedNovember)} detail={`${novCount} closings`} tone="green" icon={Truck} />
+      <MetricCard label={t("Collected in December")} value={money(totals?.collectedDecember)} detail="Closing 1–3.12" icon={Truck} />
+      <MetricCard label={t("Receipts received")} value={money(totals?.transfers)} detail={`${data?.transfers.length ?? 0} InstaPay receipts`} icon={ReceiptText} />
+      <MetricCard label={t("Courier says he owes")} value={money(totals?.statedBalance)} detail="His number, not derived from the closings" tone="rust" icon={CircleAlert} />
     </section>
     <article className="panel table-panel">
-      <div className="eyebrow">Closings</div>
-      {data?.closings.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>Closing</th><th>Lines</th><th>Orders</th><th>Shipping</th><th>Collected</th><th>Note</th></tr></thead><tbody>{data.closings.map((row) => <tr key={row.id}><td><strong>{row.label}</strong></td><td className="number">{row.lines ?? "—"}</td><td className="number">{money(row.ordersTotal)}</td><td className="number">{money(row.shippingDeducted)}</td><td className="number">{money(row.collected)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{data.closings.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.label}</strong><span>{row.lines ?? "—"} lines</span></div><div className="data-card-row"><span>Orders</span><b>{money(row.ordersTotal)}</b></div><div className="data-card-row"><span>Shipping</span><b>{money(row.shippingDeducted)}</b></div><div className="data-card-row"><span>Collected</span><b>{money(row.collected)}</b></div>{row.note ? <div className="data-card-note">{row.note}</div> : null}</div>)}</div></> : <EmptyState title="No closings imported" body="The courier statement has not been loaded yet." />}
+      <div className="eyebrow">{t("Closings")}</div>
+      {data?.closings.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>{t("Closing")}</th><th>{t("Lines")}</th><th>{t("Orders")}</th><th>{t("Shipping")}</th><th>{t("Collected")}</th><th>{t("Note")}</th></tr></thead><tbody>{data.closings.map((row) => <tr key={row.id}><td><strong>{row.label}</strong></td><td className="number">{row.lines ?? "—"}</td><td className="number">{money(row.ordersTotal)}</td><td className="number">{money(row.shippingDeducted)}</td><td className="number">{money(row.collected)}</td><td>{row.note ?? "—"}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{data.closings.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.label}</strong><span>{row.lines ?? "—"} lines</span></div><div className="data-card-row"><span>{t("Orders")}</span><b>{money(row.ordersTotal)}</b></div><div className="data-card-row"><span>{t("Shipping")}</span><b>{money(row.shippingDeducted)}</b></div><div className="data-card-row"><span>{t("Collected")}</span><b>{money(row.collected)}</b></div>{row.note ? <div className="data-card-note">{row.note}</div> : null}</div>)}</div></> : <EmptyState title={t("No closings imported")} body={t("The courier statement has not been loaded yet.")} />}
     </article>
     <article className="panel table-panel">
-      <div className="eyebrow">InstaPay receipts</div>
-      {data?.transfers.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>Received</th><th>Amount</th></tr></thead><tbody>{data.transfers.map((row) => <tr key={row.id}><td>{row.receivedOn}</td><td className="number">{money(row.amount)}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{data.transfers.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.receivedOn}</strong><span>{money(row.amount)}</span></div></div>)}</div></> : <EmptyState title="No receipts yet" body="Receipts are matched to closings by date and amount." />}
+      <div className="eyebrow">{t("InstaPay receipts")}</div>
+      {data?.transfers.length ? <><div className="table-scroll only-desktop"><table><thead><tr><th>{t("Received")}</th><th>{t("Amount")}</th></tr></thead><tbody>{data.transfers.map((row) => <tr key={row.id}><td>{row.receivedOn}</td><td className="number">{money(row.amount)}</td></tr>)}</tbody></table></div><div className="card-list only-phone">{data.transfers.map((row) => <div className="data-card" key={row.id}><div className="data-card-head"><strong>{row.receivedOn}</strong><span>{money(row.amount)}</span></div></div>)}</div></> : <EmptyState title={t("No receipts yet")} body={t("Receipts are matched to closings by date and amount.")} />}
     </article>
     <article className="panel">
-      <div className="eyebrow">Reconciliation</div>
+      <div className="eyebrow">{t("Reconciliation")}</div>
       {(data?.reconciliation ?? []).map((row) => <div className="detail-row" key={row.id}><span>{row.label}</span><strong>{money(row.value)}{row.note ? ` · ${row.note}` : ""}</strong></div>)}
     </article>
   </>;
 }
 
 function Expenses({ expenses, openNewExpense }: { expenses: Expense[]; openNewExpense: () => void }) {
-  return <><section className="page-heading"><div><div className="eyebrow">Operating costs</div><h1>Expenses</h1><p>Factory, operating, shipping, payroll, and other expenses flow into the ledger.</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>Expense</th><th>Category</th><th>Description</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">Manual entry</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="No expense entries yet" body="Add an entry to begin the source-linked ledger flow." action="Add expense" />}</article></>;
+  return <><section className="page-heading"><div><div className="eyebrow">{t("Operating costs")}</div><h1>{t("Expenses")}</h1><p>{t("Factory, operating, shipping, payroll, and other expenses flow into the ledger.")}</p></div><button className="button button-primary" onClick={openNewExpense}><Plus size={16} /> Add expense</button></section><article className="panel table-panel">{expenses.length ? <div className="table-scroll"><table><thead><tr><th>{t("Expense")}</th><th>{t("Category")}</th><th>{t("Description")}</th><th>{t("Date")}</th><th>{t("Amount")}</th><th>{t("Status")}</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.id}</strong></td><td>{expense.category}</td><td>{expense.description}</td><td>{expense.date}</td><td className="number">{formatMoney(expense.amount)}</td><td><Pill tone="warning">{t("Manual entry")}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title={t("No expense entries yet")} body={t("Add an entry to begin the source-linked ledger flow.")} action={t("Add expense")} />}</article></>;
 }
 
 function ChangePassword({ onClose }: { onClose: () => void }) {
@@ -601,16 +602,16 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
     }
   };
   if (done) {
-    return <div><div className="callout"><Check size={17} /><div><strong>Password changed</strong><p>Use the new password the next time you sign in. Anyone signed in on another device has been signed out.</p></div></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> Done</button></div>;
+    return <div><div className="callout"><Check size={17} /><div><strong>{t("Password changed")}</strong><p>{t("Use the new password the next time you sign in. Anyone signed in on another device has been signed out.")}</p></div></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> Done</button></div>;
   }
   return <div>
-    <div className="callout"><ShieldCheck size={17} /><div><strong>Team password</strong><p>Everyone signs in with this one password. It is stored as a hash on the server, never as text.</p></div></div>
-    <label>Current password<input type="password" autoFocus value={current} onChange={(event) => setCurrent(event.target.value)} /></label>
-    <label>New password<input type="password" value={next} onChange={(event) => setNext(event.target.value)} placeholder="At least 8 characters" /></label>
-    <label>Repeat the new password<input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
+    <div className="callout"><ShieldCheck size={17} /><div><strong>{t("Team password")}</strong><p>{t("Everyone signs in with this one password. It is stored as a hash on the server, never as text.")}</p></div></div>
+    <label>{t("Current password")}<input type="password" autoFocus value={current} onChange={(event) => setCurrent(event.target.value)} /></label>
+    <label>{t("New password")}<input type="password" value={next} onChange={(event) => setNext(event.target.value)} placeholder={t("At least 8 characters")} /></label>
+    <label>{t("Repeat the new password")}<input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
     {error && <div className="form-error">{error}</div>}
     <div className="modal-actions">
-      <button className="button button-secondary" onClick={onClose}>Cancel</button>
+      <button className="button button-secondary" onClick={onClose}>{t("Cancel")}</button>
       <button className="button button-primary" onClick={() => void submit()} disabled={busy}><Check size={15} /> {busy ? "Saving…" : "Change password"}</button>
     </div>
   </div>;
@@ -636,19 +637,19 @@ function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: ()
     return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
   };
   return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}>
-    <div className="drawer-header"><div><div className="eyebrow">{isPassword ? "Access" : "Store connection"}</div><h2>{isPassword ? "Change password" : "Shopify"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div>
+    <div className="drawer-header"><div><div className="eyebrow">{isPassword ? "Access" : "Store connection"}</div><h2>{isPassword ? "Change password" : "Shopify"}</h2></div><button aria-label={t("Close details")} className="icon-button" onClick={onClose}><X size={18} /></button></div>
     <div className="drawer-body">{isPassword ? <ChangePassword onClose={onClose} /> : <>
       <div className={connected ? "callout" : "callout warning"}>{connected ? <Check size={17} /> : <CircleAlert size={17} />}<div><strong>{connected ? "Connected to Shopify" : "Not connected yet"}</strong><p>{connected ? "Orders, prices and stock are read from the store. The app never writes back to it." : "No successful read from the store has been recorded yet."}</p></div></div>
-      <div className="detail-row"><span>Store</span><strong>{identity?.note?.split("·")[0]?.trim() || "—"}</strong></div>
-      <div className="detail-row"><span>Credential</span><strong>{connected ? "Dev Dashboard app · 24-hour token, renewed automatically" : "Not in place"}</strong></div>
-      <div className="detail-row"><span>Granted scopes</span><strong>{identity?.note?.split("·").slice(1).join("·").trim() || "—"}</strong></div>
-      <div className="detail-row"><span>Last full sync</span><strong>{when(lastFull?.lastRunAt)} · {lastFull?.lastStatus ?? "—"}</strong></div>
-      <div className="detail-row"><span>Last live update</span><strong>{lastHook?.lastRunAt ? `${when(lastHook.lastRunAt)} · ${lastHook.note ?? ""}` : "no webhook yet"}</strong></div>
-      <div className="detail-row"><span>Webhooks</span><strong>{hooks?.note ?? "not registered"}</strong></div>
-      <div className="detail-row"><span>Last pulled</span><strong>{lastFull?.note ?? "—"}</strong></div>
-      <div className="detail-row"><span>In the app now</span><strong>{status.data?.orderCount ?? 0} store orders · {status.data?.productCount ?? 0} variants · {status.data?.stocked ?? 0} with stock</strong></div>
+      <div className="detail-row"><span>{t("Store")}</span><strong>{identity?.note?.split("·")[0]?.trim() || "—"}</strong></div>
+      <div className="detail-row"><span>{t("Credential")}</span><strong>{connected ? "Dev Dashboard app · 24-hour token, renewed automatically" : "Not in place"}</strong></div>
+      <div className="detail-row"><span>{t("Granted scopes")}</span><strong>{identity?.note?.split("·").slice(1).join("·").trim() || "—"}</strong></div>
+      <div className="detail-row"><span>{t("Last full sync")}</span><strong>{when(lastFull?.lastRunAt)} · {lastFull?.lastStatus ?? "—"}</strong></div>
+      <div className="detail-row"><span>{t("Last live update")}</span><strong>{lastHook?.lastRunAt ? `${when(lastHook.lastRunAt)} · ${lastHook.note ?? ""}` : "no webhook yet"}</strong></div>
+      <div className="detail-row"><span>{t("Webhooks")}</span><strong>{hooks?.note ?? "not registered"}</strong></div>
+      <div className="detail-row"><span>{t("Last pulled")}</span><strong>{lastFull?.note ?? "—"}</strong></div>
+      <div className="detail-row"><span>{t("In the app now")}</span><strong>{status.data?.orderCount ?? 0} store orders · {status.data?.productCount ?? 0} variants · {status.data?.stocked ?? 0} with stock</strong></div>
       <button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync store now"}</button>
-      <p className="muted" style={{ fontSize: 11 }}>Batch, courier and collected figures are the team's own and are never overwritten by a sync.</p>
+      <p className="muted" style={{ fontSize: 11 }}>{t("Batch, courier and collected figures are the team's own and are never overwritten by a sync.")}</p>
     </>}</div>
   </aside></div>;
 
@@ -666,7 +667,10 @@ export default function Home() {
   const [modal, setModal] = useState<"order" | "expense" | null>(null);
   const [orderStatus, setOrderStatus] = useState<string | undefined>(undefined);
   const [inventoryFilter, setInventoryFilter] = useState<"all" | "sold-out" | "in-stock" | undefined>(undefined);
-  const [language, setLanguage] = useState<"en" | "ar">(() => (localStorage.getItem("erp-language") as "en" | "ar") || "en");
+  const [language, setLanguage] = useLanguage();
+  useEffect(() => {
+    initLanguage();
+  }, []);
   const [actionError, setActionError] = useState("");
 
   const utils = trpc.useUtils();
@@ -732,7 +736,7 @@ export default function Home() {
 
   const shopifyCount = orders.filter((order) => order.source === "shopify").length;
   const loadError = ordersQuery.error ?? expensesQuery.error ?? catalogQuery.error ?? null;
-  const activeLabel = navItems.find((item) => item.key === activeModule)?.label ?? "Overview";
+  const activeLabel = t(navItems.find((item) => item.key === activeModule)?.label ?? "Overview");
   const go = (module: ModuleKey) => { goModule(module); };
   const goTo = (module: ModuleKey) => { setOrderStatus(undefined); setInventoryFilter(undefined); setActiveModule(module); };
   const goModule = (module: ModuleKey) => { goTo(module); setMobileNav(false); };
@@ -777,17 +781,17 @@ export default function Home() {
   const changeLanguage = (next: "en" | "ar") => { setLanguage(next); localStorage.setItem("erp-language", next); };
   const productOptions = useMemo(() => Array.from(new Set(catalog.map((item) => item.title))), [catalog]);
 
-  return <div className="erp-app">
+  return <div className="erp-app" dir={language === "ar" ? "rtl" : "ltr"}>
     <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
       <div className="brand-lockup"><div className="brand-rule" /><div><span className="brand-name">{brandUpper}</span><span className="brand-sub">{brand.subtitle.toUpperCase()}</span></div></div>
-      <div className="workspace-switch"><span className="avatar">{brand.initials}</span><div><strong>{brand.name} team</strong><small>Shared workspace</small></div><ChevronDown size={14} className="muted" /></div>
-      <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{label}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">Data source</div><strong>{conn.connected ? "Store connected" : "No store yet"}</strong><span>{conn.variantCount} variants · {conn.orderCount} orders</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>Settings</span></button><button className="nav-item" onClick={() => openDrawer("password")}><ShieldCheck size={17} /><span>Password</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>Sign out</span></button></div>
+      <div className="workspace-switch"><span className="avatar">{brand.initials}</span><div><strong>{brand.name} team</strong><small>{t("Shared workspace")}</small></div><ChevronDown size={14} className="muted" /></div>
+      <nav className="main-nav">{navItems.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${activeModule === key ? "active" : ""}`} onClick={() => go(key)}><Icon size={17} /><span>{t(label)}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-source"><div className="eyebrow">{t("Data source")}</div><strong>{t(conn.connected ? "Store connected" : "No store yet")}</strong><span>{conn.variantCount} {t("variants")} · {conn.orderCount} {t("Orders")}</span></div><button className="nav-item" onClick={() => openDrawer()}><Settings2 size={17} /><span>{t("Settings")}</span></button><button className="nav-item" onClick={() => openDrawer("password")}><ShieldCheck size={17} /><span>{t("Password")}</span></button><button className="nav-item" onClick={() => void logout()}><LogOut size={17} /><span>{t("Sign out")}</span></button></div>
     </aside>
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
-      <header className="topbar"><button aria-label="Open navigation" className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {catalogSync.isPending ? "Syncing store" : conn.connected ? "Store connected" : "No store connection"}</span><div className="top-avatar" title="Shared team session">{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Database unavailable</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>Action failed</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} onTile={(tile) => {
+      <header className="topbar"><button aria-label={t("Open navigation")} className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label={t("Search")} onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {t(catalogSync.isPending ? "Syncing store" : conn.connected ? "Store connected" : "No store connection")}</span><div className="top-avatar" title={t("Shared team session")}>{brand.initials}</div></div></header>
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Database unavailable")}</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Action failed")}</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} onTile={(tile) => {
       if (tile === "catalog") { setInventoryFilter("all"); setActiveModule("inventory"); return; }
       if (tile === "soldout") { setInventoryFilter("sold-out"); setActiveModule("inventory"); return; }
       if (tile === "open") { setOrderStatus("open"); setActiveModule("orders"); return; }
@@ -795,7 +799,7 @@ export default function Home() {
     }} />}{activeModule === "inventory" && <Inventory catalog={catalog} onSync={() => void syncStore()} syncing={catalogSync.isPending} focus={focus} initialFilter={inventoryFilter} />}{activeModule === "messages" && <Messages />}{activeModule === "orders" && <Orders orders={orders} openNewOrder={() => setModal("order")} focus={focus} initialStatus={orderStatus} />}{activeModule === "expenses" && <Expenses expenses={expenses} openNewExpense={() => setModal("expense")} />}{activeModule === "report" && <OwnerReportPage />}{activeModule === "backups" && <Backups />}{activeModule === "batches" && <Batches />}{activeModule === "courier" && <Courier />}{!["overview", "messages", "inventory", "orders", "expenses", "backups", "batches", "courier", "report"].includes(activeModule) && <ModulePlaceholder module={activeModule} onAction={(module) => openDrawer(module)} />}</div>
     </main>
     {searchOpen && <div className="search-backdrop" onClick={() => setSearchOpen(false)}><div className="search-panel" onClick={(event) => event.stopPropagation()}>
-      <div className="search-panel-head"><Search size={17} /><input autoFocus value={term} onChange={(event) => setTerm(event.target.value)} placeholder="ابحث: رقم أوردر، عميل، موبايل، منتج، SKU، بند مصاريف" /><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={18} /></button></div>
+      <div className="search-panel-head"><Search size={17} /><input autoFocus value={term} onChange={(event) => setTerm(event.target.value)} placeholder="ابحث: رقم أوردر، عميل، موبايل، منتج، SKU، بند مصاريف" /><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label={t("Close search")}><X size={18} /></button></div>
       <div className="search-results">
         {term.trim().length < 2 ? <p className="muted search-hint">اكتب حرفين على الأقل. البحث بيشتغل على الأوردرات والعملاء والمنتجات والمصاريف والباتشات.</p> : searchResults.isFetching ? <p className="muted search-hint">بيدور…</p> : (searchResults.data?.hits.length ?? 0) === 0 ? <p className="muted search-hint">مفيش نتايج لـ "{term}".</p> : searchResults.data?.hits.map((hit) => <button className="search-hit" key={`${hit.type}-${hit.id}`} onClick={() => {
           setSearchOpen(false); setTerm("");
@@ -815,5 +819,5 @@ export default function Home() {
 function EntryModal({ type, productOptions, onClose, onSave }: { type: "order" | "expense"; productOptions: string[]; onClose: () => void; onSave: (entry: Order | Expense) => Promise<void> | void }) {
   const [name, setName] = useState(""); const [amount, setAmount] = useState(""); const [category, setCategory] = useState(type === "expense" ? "Operating" : "COD"); const [product, setProduct] = useState(productOptions[0] ?? ""); const [error, setError] = useState("");
   const submit = async () => { const numericAmount = Number(amount); if (!name.trim()) { setError(type === "order" ? "Add a customer name." : "Add a description."); return; } if (!Number.isFinite(numericAmount) || numericAmount <= 0) { setError("Enter a positive amount."); return; } if (type === "order") await onSave({ id: `${brand.initials}-${String(Date.now()).slice(-5)}`, customer: name.trim(), product, amount: numericAmount, status: "Confirmed", payment: category, created: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); else await onSave({ id: `EXP-${String(Date.now()).slice(-4)}`, category, description: name.trim(), amount: numericAmount, status: "Manual entry", date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) }); };
-  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">Workspace entry</div><h2>{type === "order" ? "New order" : "Add expense"}</h2></div><button aria-label="Close entry form" className="icon-button" onClick={onClose}><X size={18} /></button></div><label>{type === "order" ? "Customer name" : "Description"}<input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={type === "order" ? "e.g. Nour Hassan" : "e.g. packaging materials"} /></label><label>Amount ({brand.currency})<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="0" /></label>{type === "order" && productOptions.length > 0 && <label>Product<select value={product} onChange={(e) => setProduct(e.target.value)}>{productOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}<label>{type === "order" ? "Payment method" : "Category"}<select value={category} onChange={(e) => setCategory(e.target.value)}>{type === "order" ? <><option>COD</option><option>PREPAID</option></> : <><option>Operating</option><option>Shipping</option><option>Marketing</option><option>Payroll</option><option>Other</option></>}</select></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" onClick={submit}><Check size={15} /> Save entry</button></div></div></div>;
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">{t("Workspace entry")}</div><h2>{type === "order" ? "New order" : "Add expense"}</h2></div><button aria-label={t("Close entry form")} className="icon-button" onClick={onClose}><X size={18} /></button></div><label>{type === "order" ? "Customer name" : "Description"}<input autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={type === "order" ? "e.g. Nour Hassan" : "e.g. packaging materials"} /></label><label>Amount ({brand.currency})<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="0" /></label>{type === "order" && productOptions.length > 0 && <label>{t("Product")}<select value={product} onChange={(e) => setProduct(e.target.value)}>{productOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}<label>{type === "order" ? "Payment method" : "Category"}<select value={category} onChange={(e) => setCategory(e.target.value)}>{type === "order" ? <><option>{t("COD")}</option><option>{t("PREPAID")}</option></> : <><option>{t("Operating")}</option><option>{t("Shipping")}</option><option>{t("Marketing")}</option><option>{t("Payroll")}</option><option>{t("Other")}</option></>}</select></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button className="button button-secondary" onClick={onClose}>{t("Cancel")}</button><button className="button button-primary" onClick={submit}><Check size={15} /> Save entry</button></div></div></div>;
 }
