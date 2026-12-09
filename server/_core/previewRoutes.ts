@@ -42,6 +42,38 @@ const SHIM = `(function () {
       });
     });
   };
+  // ?lang=en|ar picks the language before the app boots, and ?screen=<n>
+  // clicks the nth item in the main navigation so each screen can be captured
+  // without a session. Both are read here, in the harness only.
+  // The app routes on the path and would answer /preview with its own 404, so
+  // the address is rewritten to the root before the bundle boots. The query
+  // string (language, screen) is kept.
+  if (window.location.pathname.indexOf("/preview") === 0) {
+    window.history.replaceState(null, "", "/" + window.location.search);
+  }
+  var params = new URLSearchParams(window.location.search);
+  var lang = params.get("lang");
+  if (lang === "en" || lang === "ar") {
+    try {
+      window.localStorage.setItem("erp-language", lang);
+    } catch (error) {
+      // A blocked storage still leaves the app usable in its default language.
+    }
+  }
+  var screen = params.get("screen");
+  if (screen !== null && screen !== "") {
+    var index = parseInt(screen, 10);
+    var tries = 0;
+    var timer = setInterval(function () {
+      var items = document.querySelectorAll(".main-nav .nav-item");
+      if (items.length > index) {
+        items[index].click();
+        clearInterval(timer);
+        return;
+      }
+      if (++tries > 60) clearInterval(timer);
+    }, 200);
+  }
   window.__PREVIEW_HARNESS__ = true;
 })();`;
 
