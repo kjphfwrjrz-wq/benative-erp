@@ -155,7 +155,7 @@ function useStoreConnection() {
   };
 }
 
-function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; syncing: boolean; onTile: (key: "catalog" | "open" | "soldout" | "expenses") => void }) {
+function Overview({ catalog, orders, expenses, onSync, onOpenConnection, onViewAll, syncing, onTile }: { catalog: CatalogItem[]; orders: Order[]; expenses: Expense[]; onSync: () => void; onOpenConnection: () => void; onViewAll: () => void; syncing: boolean; onTile: (key: "catalog" | "open" | "soldout" | "expenses") => void }) {
   const products = useMemo(() => {
     const grouped = new Map<string, CatalogItem[]>();
     for (const item of catalog) {
@@ -208,7 +208,7 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
           <div className="sync-row"><span className="source-mark shopify-mark">↻</span><div><strong>{t("Mirror freshness")}</strong><small>{conn.connected ? `${t("Full sync every 30 minutes")} · ${t("last")} ${conn.lastSyncLabel}` : t("No sync has run yet")}</small></div><Pill tone={!conn.connected ? "pending" : conn.behind ? "warning" : "positive"}>{!conn.connected ? t("Not syncing") : conn.behind ? t("Behind") : t("Live")}</Pill></div>
           <p className="panel-footnote">{t("Store data here is a read-only copy. Products, prices, stock and orders are changed in Shopify and arrive within seconds, with a full sync every 30 minutes as the safety net.")}</p>
         </div>
-        <button className="button button-quiet full-width" onClick={onSync}>{t("View connection details")}<ArrowUpRight size={14} /></button>
+        <button className="button button-quiet full-width" onClick={onOpenConnection}>{t("View connection details")}<ArrowUpRight size={14} /></button>
       </article>
     </section>
 
@@ -218,7 +218,7 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
         {soldOut ? <div className="mini-list">{catalog.filter((item) => !item.available).slice(0, 5).map((item) => <div className="mini-row" key={item.id}><div><strong>{item.title}</strong><small>{item.variantTitle ?? t("Single variant")}</small></div><span className="number rust-text">{t("Sold out")}</span></div>)}</div> : <EmptyState title={t("No catalog exceptions")} body={t("Every variant the store lists is available.")} />}
       </article>
       <article className="panel">
-        <div className="panel-heading"><div><div className="eyebrow">{t("Recent activity")}</div><h2>{t("Latest entries")}</h2></div><button className="text-button">{t("View all")}<ArrowUpRight size={14} /></button></div>
+        <div className="panel-heading"><div><div className="eyebrow">{t("Recent activity")}</div><h2>{t("Latest entries")}</h2></div><button className="text-button" onClick={onViewAll}>{t("View all")}<ArrowUpRight size={14} /></button></div>
         {orders.length || expenses.length ? <div className="mini-list">{[...orders.map((order) => ({ label: order.id, detail: order.customer, amount: order.amount })), ...expenses.map((expense) => ({ label: expense.id, detail: expense.description, amount: expense.amount }))].slice(0, 5).map((entry) => <div className="mini-row" key={entry.label}><div><strong>{entry.label}</strong><small>{entry.detail}</small></div><span className="number">{formatMoney(entry.amount)}</span></div>)}</div> : <EmptyState title={t("Activity will appear here")} body={t("Add an order or expense to start building the operational timeline.")} />}
       </article>
     </section>
@@ -906,7 +906,7 @@ export default function Home() {
     {mobileNav && <div className="mobile-overlay" onClick={() => setMobileNav(false)} />}
     <main className="main-content">
       <header className="topbar"><button aria-label={t("Open navigation")} className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><span>{brand.name}</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><button className="icon-button search-open" aria-label={t("Search")} onClick={() => setSearchOpen(true)}><Search size={18} /></button><button className="language-toggle top-language" onClick={() => changeLanguage(language === "en" ? "ar" : "en")}><Languages size={14} /> {language === "en" ? "العربية" : "English"}</button><span className="sync-status"><span className="status-dot" /> {t(catalogSync.isPending ? t("Syncing store") : conn.connected ? t("Store connected") : t("No store connection"))}</span><div className="top-avatar" title={t("Shared team session")}>{brand.initials}</div></div></header>
-      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Database unavailable")}</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Action failed")}</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} syncing={catalogSync.isPending} onTile={(tile) => {
+      <div className="content-wrap">{loadError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Database unavailable")}</strong><p>{loadError.message}</p></div></div>}{actionError && <div className="callout warning"><CircleAlert size={17} /><div><strong>{t("Action failed")}</strong><p>{actionError}</p></div></div>}{activeModule === "overview" && <Overview catalog={catalog} orders={orders} expenses={expenses} onSync={() => void syncStore()} onOpenConnection={() => openDrawer("sync")} onViewAll={() => setActiveModule("orders")} syncing={catalogSync.isPending} onTile={(tile) => {
       if (tile === "catalog") { setInventoryFilter("all"); setActiveModule("inventory"); return; }
       if (tile === "soldout") { setInventoryFilter("sold-out"); setActiveModule("inventory"); return; }
       if (tile === "open") { setOrderStatus("open"); setActiveModule("orders"); return; }
