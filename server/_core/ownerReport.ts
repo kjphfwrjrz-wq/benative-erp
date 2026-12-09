@@ -52,9 +52,13 @@ export const UNIT_COSTS: Array<{ match: string; cost: number; label: { ar: strin
 ];
 
 /** A month as "YYYY-MM"; anything else falls back to the current month. */
+// The owner's reporting starts at November 2026. Anything earlier is clamped
+// forward rather than shown, because that is the period the team works from.
+export const FIRST_REPORT_MONTH = "2026-11";
+
 export function normaliseMonth(input?: string | null): string {
-  if (input && /^\d{4}-\d{2}$/.test(input)) return input;
-  return new Date().toISOString().slice(0, 7);
+  const month = input && /^\d{4}-\d{2}$/.test(input) ? input : new Date().toISOString().slice(0, 7);
+  return month < FIRST_REPORT_MONTH ? FIRST_REPORT_MONTH : month;
 }
 
 export async function buildOwnerReport(db: Queryable, monthInput?: string | null): Promise<OwnerReport> {

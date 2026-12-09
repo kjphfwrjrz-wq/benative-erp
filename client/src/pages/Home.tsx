@@ -153,7 +153,8 @@ function Overview({ catalog, orders, expenses, onSync, syncing, onTile }: { cata
   const orderValue = orders.reduce((sum, order) => sum + order.amount, 0);
   const expenseValue = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const soldOut = catalog.filter((item) => !item.available).length;
-  const openOrders = orders.filter((order) => isOpenStatus(order.status));
+  const workingOrders = orders.filter((order) => (order.orderDate ?? "").slice(0, 10) >= "2026-11-01");
+  const openOrders = workingOrders.filter((order) => isOpenStatus(order.status));
   const openValue = openOrders.reduce((sum, order) => sum + order.amount, 0);
   const conn = useStoreConnection();
   return <>
@@ -322,7 +323,7 @@ function Orders({ orders, openNewOrder, focus, initialStatus }: { orders: Order[
         <div className="toolbar-actions">
           <input className="select-control" type="date" lang="en-GB" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
           <input className="select-control" type="date" lang="en-GB" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
-          {(from || to) ? <button className="filter-button" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button> : null}
+          {(from !== "2026-11-01" || to) ? <button className="filter-button" onClick={() => { setFrom("2026-11-01"); setTo(""); }}>Reset range</button> : null}
           <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', 'open', ...Array.from(new Set(orders.map((order) => statusLabel(order.status))))] as string[]).map((option) => <option key={option} value={option}>{option === 'open' ? 'Open (not shipped)' : option}</option>)}</select>
         </div>
       </div>
@@ -548,7 +549,7 @@ function Courier() {
       <div><div className="eyebrow">Faster settlement</div><h1>Courier account</h1><p>Every closing: what was collected, what shipping took, and what the courier has actually transferred back.</p></div>
     </section>
     <section className="metric-grid">
-      <MetricCard label="Collected in November" value={money(totals?.collectedNovember)} detail={`${novCount} closings, including the 24.10 block`} tone="green" icon={Truck} />
+      <MetricCard label="Collected in November" value={money(totals?.collectedNovember)} detail={`${novCount} closings`} tone="green" icon={Truck} />
       <MetricCard label="Collected in December" value={money(totals?.collectedDecember)} detail="Closing 1–3.12" icon={Truck} />
       <MetricCard label="Receipts received" value={money(totals?.transfers)} detail={`${data?.transfers.length ?? 0} InstaPay receipts`} icon={ReceiptText} />
       <MetricCard label="Courier says he owes" value={money(totals?.statedBalance)} detail="His number, not derived from the closings" tone="rust" icon={CircleAlert} />
