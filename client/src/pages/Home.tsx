@@ -538,16 +538,41 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
 }
 
 function AppDrawer({ onClose, onSync, syncing, context = "sync" }: { onClose: () => void; onSync: () => void; syncing: boolean; context?: ModuleKey | "sync" | "password" }) {
-  const moduleCopy: Partial<Record<ModuleKey, { kicker: string; title: string; body: string; label: string }>> = {
-    procurement: { kicker: "Procurement workflow", title: "Purchase order setup", body: "The operating model is ready for supplier, warehouse, expected shipping, line items, GRN receiving, and landed-cost allocation. Persistent entry will be enabled with the database workflow.", label: "Review procurement model" },
-    customers: { kicker: "Customer workflow", title: "Customer records", body: "Customer identity, phone, city, address, order history, and delivery context belong here.", label: "Review customer model" },
-    returns: { kicker: "Returns workflow", title: "Return disposition", body: "RTO and post-delivery returns will record restock versus quarantine, refund amount, carrier cost, and reversed COGS.", label: "Review return model" },
-    courier: { kicker: "Carrier workflow", title: "Courier settlement input", body: "The courier stays manual until the business provides a verified API or statement export. Settlement rows will reconcile collected COD, shipping deductions, RTO fees, and net payout.", label: "Acknowledge manual path" },
-    accounting: { kicker: "Accounting workflow", title: "Source-linked journal", body: "The ERP model includes accounts, journal entries, and journal lines. The next persistent phase will post balanced entries from GRN, order, return, settlement, expense, and adjustment sources.", label: "Review accounting model" },
-  };
   const isPassword = context === "password";
-  const copy = context === "sync" || isPassword ? null : moduleCopy[context];
-  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}><div className="drawer-header"><div><div className="eyebrow">{isPassword ? "Access" : copy?.kicker ?? "Connection detail"}</div><h2>{isPassword ? "Change password" : copy?.title ?? "Store sync"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="drawer-body">{isPassword ? <ChangePassword onClose={onClose} /> : copy ? <><div className="callout"><CircleAlert size={17} /><div><strong>Mapped, not yet persistent</strong><p>{copy.body}</p></div></div><div className="detail-row"><span>Source status</span><strong>ERP model captured · manual workspace mode</strong></div><div className="detail-row"><span>Next step</span><strong>Connect this module to the managed database and role permissions.</strong></div><button className="button button-primary full-width" onClick={onClose}><Check size={15} /> {copy.label}</button></> : <><div className="callout"><Check size={17} /><div><strong>Store connector</strong><p>Sync pulls the product list, variants, and prices from the storefront. Orders and stock quantities need the store's Admin API token, which is not connected for this workspace yet.</p></div></div><div className="detail-row"><span>Store</span><strong>{storeHost ? `${brandUpper} · ${storeHost}` : "Not connected"}</strong></div><div className="detail-row"><span>Catalog</span><strong>Public product feed · saved to Postgres</strong></div><div className="detail-row"><span>Orders</span><strong>Admin API token required</strong></div><button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync catalog"}</button></>}</div></aside></div>;
+  // Every status line on this panel comes from the same place the sync writes:
+  // the sync_state rows and the counts in the database.
+  const status = trpc.shopify.status.useQuery(undefined, { enabled: !isPassword });
+  const rows = status.data?.rows ?? [];
+  const identity = rows.find((row) => row.key === "shopify.identity");
+  const lastFull = rows.find((row) => row.key === "shopify");
+  const lastHook = rows.find((row) => row.key === "shopify.webhook");
+  const hooks = rows.find((row) => row.key === "shopify.webhooks");
+  const connected = Boolean(identity?.lastStatus === "ok" && status.data?.productCount);
+  const when = (iso?: string | Date | null) => {
+    if (!iso) return "never";
+    const date = new Date(iso);
+    const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
+  return <div className="drawer-backdrop" onClick={onClose}><aside className="drawer" onClick={(e) => e.stopPropagation()}>
+    <div className="drawer-header"><div><div className="eyebrow">{isPassword ? "Access" : "Store connection"}</div><h2>{isPassword ? "Change password" : "Shopify"}</h2></div><button aria-label="Close details" className="icon-button" onClick={onClose}><X size={18} /></button></div>
+    <div className="drawer-body">{isPassword ? <ChangePassword onClose={onClose} /> : <>
+      <div className={connected ? "callout" : "callout warning"}>{connected ? <Check size={17} /> : <CircleAlert size={17} />}<div><strong>{connected ? "Connected to Shopify" : "Not connected yet"}</strong><p>{connected ? "Orders, prices and stock are read from the store. The app never writes back to it." : "No successful read from the store has been recorded yet."}</p></div></div>
+      <div className="detail-row"><span>Store</span><strong>{identity?.note?.split("·")[0]?.trim() || "—"}</strong></div>
+      <div className="detail-row"><span>Credential</span><strong>{connected ? "Dev Dashboard app · 24-hour token, renewed automatically" : "Not in place"}</strong></div>
+      <div className="detail-row"><span>Granted scopes</span><strong>{identity?.note?.split("·").slice(1).join("·").trim() || "—"}</strong></div>
+      <div className="detail-row"><span>Last full sync</span><strong>{when(lastFull?.lastRunAt)} · {lastFull?.lastStatus ?? "—"}</strong></div>
+      <div className="detail-row"><span>Last live update</span><strong>{lastHook?.lastRunAt ? `${when(lastHook.lastRunAt)} · ${lastHook.note ?? ""}` : "no webhook yet"}</strong></div>
+      <div className="detail-row"><span>Webhooks</span><strong>{hooks?.note ?? "not registered"}</strong></div>
+      <div className="detail-row"><span>Last pulled</span><strong>{lastFull?.note ?? "—"}</strong></div>
+      <div className="detail-row"><span>In the app now</span><strong>{status.data?.orderCount ?? 0} store orders · {status.data?.productCount ?? 0} variants · {status.data?.stocked ?? 0} with stock</strong></div>
+      <button className="button button-primary full-width" onClick={onSync} disabled={syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync store now"}</button>
+      <p className="muted" style={{ fontSize: 11 }}>Batch, courier and collected figures are the team's own and are never overwritten by a sync.</p>
+    </>}</div>
+  </aside></div>;
+
 }
 
 export default function Home() {
