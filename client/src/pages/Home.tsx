@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 
 type ModuleKey = "overview" | "messages" | "orders" | "inventory" | "procurement" | "customers" | "returns" | "courier" | "expenses" | "accounting" | "backups" | "batches" | "report";
-type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string; imageUrl?: string | null; items?: Array<{ id: string; title: string; variantTitle: string | null; quantity: number; imageUrl: string | null }>; area?: string | null; orderDate?: string | null; closingDate?: string | null; batchNo?: string | null; batchPickup?: string | null; shipping?: number | null; collected?: number | null; returned?: string | null; refundAmount?: number | null };
+type Order = { id: string; customer: string; product: string; amount: number; status: string; payment: string; created: string; source?: string; imageUrl?: string | null; items?: Array<{ id: string; title: string; variantTitle: string | null; quantity: number; imageUrl: string | null }>; area?: string | null; orderDate?: string | null; closingDate?: string | null; batchNo?: string | null; batchPickup?: string | null; shipping?: number | null; collected?: number | null; returned?: string | null; refundAmount?: number | null; phone?: string | null };
 type Expense = { id: string; category: string; description: string; amount: number; status: string; date: string };
 type CatalogItem = { id: string; title: string; variantTitle: string | null; sku: string | null; price: number; available: boolean; handle: string };
 
@@ -229,10 +229,59 @@ function Messages() {
 function Orders({ orders, openNewOrder }: { orders: Order[]; openNewOrder: () => void }) {
   const [status, setStatus] = useState("All statuses");
   const [query, setQuery] = useState("");
-  const filtered = orders.filter((order) => (status === "All statuses" || order.status === status) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
+  const [from, setFrom] = useState("2026-11-01");
+  const [to, setTo] = useState("");
+  const [openOrder, setOpenOrder] = useState<Order | null>(null);
+  const dateOf = (order: Order) => (order.orderDate ?? "").slice(0, 10);
+  const inRange = (order: Order) => {
+    const date = dateOf(order);
+    if (!date) return !from && !to;
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  };
+  const filtered = orders.filter((order) => inRange(order) && (status === "All statuses" || order.status === status) && `${order.id} ${order.customer} ${order.product}`.toLowerCase().includes(query.toLowerCase()));
+  const total = filtered.reduce((sum, order) => sum + Number(order.amount || 0), 0);
+  const tone = (value: string) => (value === "Delivered" ? "positive" : value.includes("مرتجع") || value.includes("ملغي") ? "danger" : "warning");
   return <>
     <section className="page-heading"><div><div className="eyebrow">Sales operations</div><h1>Orders</h1><p>Every order moves from confirmation to dispatch, delivery, or return.</p></div><button className="button button-primary" onClick={openNewOrder}><Plus size={16} /> New order</button></section>
-    <article className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div><div className="toolbar-actions"><div className="eyebrow">{orders.length ? `${orders.length} confirmed orders` : "No confirmed orders yet"}</div><select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', ...Array.from(new Set(orders.map((order) => order.status)))] as string[]).map((option) => <option key={option}>{option}</option>)}</select></div></div>{filtered.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={order.status === "Delivered" ? "positive" : order.status.includes("مرتجع") || order.status.includes("ملغي") ? "danger" : "warning"}>{order.status}</Pill></td></tr>)}</tbody></table></div> : <EmptyState title="Order pipeline is clear" body="No orders have been recorded yet. Use New order to add one, or connect the store's Admin API token to import them." action="Add first order" />}</article>
+    <article className="panel table-panel">
+      <div className="table-toolbar">
+        <div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search orders or customers" /></div>
+        <div className="toolbar-actions">
+          <input className="select-control" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" />
+          <input className="select-control" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" />
+          <button className={from === "2026-11-01" && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom("2026-11-01"); setTo(""); }}>من 1/11</button>
+          <button className={!from && !to ? "filter-button active" : "filter-button"} onClick={() => { setFrom(""); setTo(""); }}>All dates</button>
+          <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>{(['All statuses', ...Array.from(new Set(orders.map((order) => order.status)))] as string[]).map((option) => <option key={option}>{option}</option>)}</select>
+        </div>
+      </div>
+      <div className="table-footer"><span>{formatNumber(filtered.length)} orders · total {formatMoney(total)}</span><span>{from || "start"} → {to || "today"}</span></div>
+      {filtered.length ? <>
+        <div className="table-scroll only-desktop"><table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Created</th><th>Payment</th><th>Amount</th><th>Collected</th><th>Batch</th><th>Status</th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id} onClick={() => setOpenOrder(order)} style={{ cursor: "pointer" }}><td><strong>{order.id}</strong>{order.imageUrl ? <img src={order.imageUrl} alt="" width={28} height={28} style={{ marginInlineStart: 8, borderRadius: 4, objectFit: "cover", verticalAlign: "middle" }} /> : null}</td><td>{order.customer}</td><td>{order.product}</td><td>{order.orderDate ?? order.created}</td><td>{order.payment}</td><td className="number">{formatMoney(order.amount)}</td><td className="number">{order.collected === null || order.collected === undefined ? "—" : formatMoney(order.collected)}</td><td>{order.batchNo ?? "—"}</td><td><Pill tone={tone(order.status)}>{order.status}</Pill></td></tr>)}</tbody></table></div>
+        <div className="order-cards only-phone">{filtered.map((order) => <button className="order-card" key={order.id} onClick={() => setOpenOrder(order)}>{order.imageUrl ? <img className="order-card-image" src={order.imageUrl} alt="" loading="lazy" /> : <span className="order-card-image order-card-empty" />}<span className="order-card-body"><strong className="order-card-name">{order.customer}</strong><span className="order-card-meta">#{order.id} · {order.orderDate ?? order.created}</span><span className="order-card-foot"><b>{formatMoney(order.amount)}</b><Pill tone={tone(order.status)}>{order.status}</Pill></span></span></button>)}</div>
+      </> : <EmptyState title="No orders in this range" body="Widen the dates, clear the search, or let the store sync bring the latest orders in." action="Add first order" />}
+    </article>
+    <StoreSync compact />
+    {openOrder && <div className="sheet-backdrop" onClick={() => setOpenOrder(null)}><div className="sheet-card" onClick={(event) => event.stopPropagation()}>
+      <div className="sheet-head"><div><div className="eyebrow">Order</div><h2>#{openOrder.id}</h2></div><button className="icon-button" onClick={() => setOpenOrder(null)} aria-label="Close"><X size={18} /></button></div>
+      {openOrder.imageUrl ? <img src={openOrder.imageUrl} alt="" className="sheet-image" /> : null}
+      <table className="sheet-table"><tbody>
+        <tr><th>Customer</th><td>{openOrder.customer}</td></tr>
+        <tr><th>Phone</th><td>{openOrder.phone ?? "—"}</td></tr>
+        <tr><th>Product</th><td>{openOrder.product}</td></tr>
+        <tr><th>Order date</th><td>{openOrder.orderDate ?? openOrder.created}</td></tr>
+        <tr><th>Amount</th><td>{formatMoney(openOrder.amount)}</td></tr>
+        <tr><th>Shipping</th><td>{openOrder.shipping === null || openOrder.shipping === undefined ? "—" : formatMoney(openOrder.shipping)}</td></tr>
+        <tr><th>Collected</th><td>{openOrder.collected === null || openOrder.collected === undefined ? "—" : formatMoney(openOrder.collected)}</td></tr>
+        <tr><th>Closing date</th><td>{openOrder.closingDate ?? "—"}</td></tr>
+        <tr><th>Batch</th><td>{openOrder.batchNo ?? "—"}</td></tr>
+        <tr><th>Area</th><td>{openOrder.area ?? "—"}</td></tr>
+        <tr><th>Status</th><td><Pill tone={tone(openOrder.status)}>{openOrder.status}</Pill></td></tr>
+        <tr><th>Source</th><td>{openOrder.source ?? "manual"}</td></tr>
+      </tbody></table>
+      {openOrder.items && openOrder.items.length ? <div className="sheet-items">{openOrder.items.map((item) => <div className="sheet-item" key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="order-card-empty" />}<span>{item.title}{item.variantTitle ? ` · ${item.variantTitle}` : ""} × {item.quantity}</span></div>)}</div> : null}
+    </div></div>}
   </>;
 }
 

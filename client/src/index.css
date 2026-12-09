@@ -162,3 +162,34 @@ h2 { font: 500 21px/1.2 'Fraunces', serif; letter-spacing: -.02em; }
 .login-card .button:disabled { opacity: .55; cursor: not-allowed; }
 .login-note { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 10px; line-height: 1.55; }
 .content-wrap > .callout { margin-bottom: 18px; }
+
+/* Phone layout: tables become cards, so nothing is clipped at phone width. */
+.only-phone { display: none; }
+@media (max-width: 720px) {
+  .only-phone { display: block; }
+  .only-desktop { display: none; }
+  .order-cards { display: flex; flex-direction: column; gap: 9px; padding: 12px; }
+  .order-card { display: flex; gap: 11px; align-items: center; width: 100%; text-align: start; background: var(--white); border: 1px solid var(--line); border-radius: 4px; padding: 10px; font: inherit; color: inherit; cursor: pointer; }
+  .order-card:active { background: var(--stone-0); }
+  .order-card-image { width: 56px; height: 56px; flex: 0 0 56px; border-radius: 4px; object-fit: cover; background: var(--stone-1); }
+  .order-card-empty { display: block; width: 56px; height: 56px; flex: 0 0 56px; border-radius: 4px; background: var(--stone-1); }
+  .order-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .order-card-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .order-card-meta { font-size: 10.5px; color: var(--muted); font-family: 'DM Mono', monospace; }
+  .order-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .order-card-foot b { font-size: 14px; font-weight: 600; }
+  .table-footer { flex-direction: row; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+}
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(20,24,20,.34); z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
+.sheet-card { background: var(--white); width: min(560px, 100%); max-height: 88vh; overflow-y: auto; border-radius: 10px 10px 0 0; padding: 18px 18px 26px; }
+@media (min-width: 721px) { .sheet-backdrop { align-items: center; } .sheet-card { border-radius: 6px; } }
+.sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.sheet-head h2 { margin: 2px 0 0; font-size: 22px; }
+.icon-button { border: 1px solid var(--line); background: var(--white); border-radius: 4px; width: 32px; height: 32px; display: grid; place-items: center; cursor: pointer; color: var(--muted); }
+.sheet-image { width: 100%; max-height: 220px; object-fit: cover; border-radius: 5px; margin-bottom: 10px; background: var(--stone-1); }
+.sheet-table { min-width: 0; width: 100%; }
+.sheet-table th, .sheet-table td { white-space: normal; padding: 8px 4px; font-size: 12px; }
+.sheet-table th { background: transparent; width: 40%; }
+.sheet-items { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sheet-item { display: flex; align-items: center; gap: 9px; font-size: 12px; }
+.sheet-item img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; }
