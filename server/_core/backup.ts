@@ -146,7 +146,7 @@ export async function dumpDatabase(pool: Pool, appName = "ERP"): Promise<{ sql: 
   // The delivery log is created lazily; make sure it exists so the dump always
   // carries it, even on a database that has never sent a copy.
   await ensureOffsiteTable(pool);
-  const tables = await listTables(pool);
+  const tables = (await listTables(pool)).filter((table) => table !== "system_backups");
   const statements: string[] = [];
   let rowCount = 0;
 
