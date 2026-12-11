@@ -88,7 +88,7 @@ export function sqlLiteral(value: unknown): string {
 
 async function listTables(pool: Queryable): Promise<string[]> {
   const { rows } = await pool.query<{ tablename: string }>(
-    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'system_backups' ORDER BY tablename`,
+    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
   );
   return rows.map((row) => row.tablename);
 }
@@ -397,6 +397,35 @@ export async function buildExportWorkbook(pool: Pool): Promise<Buffer> {
       ),
     });
   }
+
+  // The SQL dump includes a metadata-only system_backups table (without its
+  // large payload column). Mirror that exact table definition and row set in
+  // the workbook so the two recoverable copies have matching table coverage,
+  // without copying backup payloads into the human-readable export.
+  const backupMetaColumns: Column[] = [
+    { name: "id", type: "integer", notNull: true },
+    { name: "created_at", type: "timestamptz", notNull: true },
+    { name: "kind", type: "text", notNull: true },
+    { name: "app", type: "text", notNull: false },
+    { name: "size_bytes", type: "integer", notNull: true },
+    { name: "table_count", type: "integer", notNull: true },
+    { name: "row_count", type: "integer", notNull: true },
+    { name: "sha256", type: "text", notNull: true },
+    { name: "restore_checked_at", type: "timestamptz", notNull: false },
+    { name: "restore_ok", type: "boolean", notNull: false },
+    { name: "restore_note", type: "text", notNull: false },
+  ];
+  const backupMeta = await pool.query(
+    `SELECT id, created_at, kind, app, size_bytes, table_count, row_count, sha256, restore_checked_at, restore_ok, restore_note
+       FROM system_backups ORDER BY id`,
+  );
+  sheets.push({
+    name: "system_backups",
+    header: backupMetaColumns.map((column) => column.name),
+    rows: backupMeta.rows.map((row) =>
+      backupMetaColumns.map((column) => exportCell((row as Record<string, unknown>)[column.name], column.type)),
+    ),
+  });
   if (!sheets.length) sheets.push({ name: "empty", header: ["no tables"], rows: [] });
   return buildWorkbook(sheets);
 }
