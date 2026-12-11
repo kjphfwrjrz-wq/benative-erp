@@ -386,7 +386,7 @@ export async function buildExportWorkbook(pool: Pool): Promise<Buffer> {
   });
 
   const sheets: Sheet[] = [];
-  for (const table of tables) {
+  for (const table of tables.filter((name) => name !== "system_backups")) {
     const columns = await tableColumns(pool, table);
     const { rows } = await pool.query(`SELECT * FROM ${quoteIdent(table)}`);
     sheets.push({
